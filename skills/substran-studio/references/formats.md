@@ -13,7 +13,23 @@ WebVTT (`S_TEXT/WEBVTT`, `D_WEBVTT/*`) and, through ffmpeg, MP4 timed text
 (`mov_text`).
 
 Not supported: image subtitles (PGS `S_HDMV/PGS`, VobSub `S_VOBSUB`, DVB), which
-need OCR, and videos with no subtitle track, which need speech recognition.
+need OCR. Videos with no subtitle track can go through `transcribe` (beta).
+
+## Speech transcription (beta)
+
+`transcribe` runs a local Whisper model through `faster-whisper` (preferred) or
+`openai-whisper`, whichever is installed. With ffmpeg on PATH the audio is decoded
+by ffmpeg, so any container works. Word timestamps are grouped into cues that end
+on sentence boundaries and pauses, stay within two 42-character lines and six
+seconds, and never overlap. Output is always `.srt`, named
+`<video>.<language>.asr.srt`.
+
+`--task translate` asks Whisper to output English directly from another language.
+It is usually worse than transcribing and then translating with this skill.
+
+Accuracy depends on the audio. Clean single-speaker speech works well; music,
+crosstalk, shouting, accents and invented names do not. There is no speaker
+identification.
 
 Matroska timestamps are read exactly as stored. ffmpeg, by contrast, shifts
 extracted subtitles by the container start offset (often 20-40 ms when the audio
@@ -72,6 +88,18 @@ and the translation does not contain its agreed rendering.
 
 ## Quality thresholds
 
-`check` warns about: more than 21 characters per second (`--max-cps` to change),
-more than 2 lines in SRT/VTT, translations more than 2.6 times longer than the
-source, and lines identical to a multi-word source line.
+`check` reports as errors: missing ids, empty translations and placeholders that
+do not match the source. It warns about:
+
+- more than 21 characters per second (`--max-cps`)
+- lines longer than 42 characters or more than 2 lines, in SRT/VTT (`--max-line`)
+- translations more than 2.6 times longer than the source
+- lines identical to a multi-word source line
+- numbers of two or more digits that are missing from the translation
+- ♪ marks or `[bracketed]` sound tags that differ from the source
+- two-speaker lines that lost their dashes
+- Spanish targets (`--lang es…`): a `?` or `!` without its opening `¿` or `¡`
+- the same source line translated in two different ways
+- glossary terms not rendered as agreed (`--show`, `--lang`)
+
+`apply` also trims stray spaces at line ends and collapses double spaces.

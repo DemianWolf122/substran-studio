@@ -13,6 +13,12 @@ translates SRT, ASS and WebVTT files while preserving timing, styles and tags.
 It ships as an agent skill and as a single-file web app. See
 [`skills/substran-studio/SKILL.md`](./skills/substran-studio/SKILL.md).*
 
+![Antes y después: la pista original y la traducida, con los mismos estilos y posiciones](./examples/muestra-antes-despues.png)
+
+La muestra de arriba sale de `examples/`: una pista ASS en inglés extraída de un MKV
+y su traducción al español rioplatense hecha con la skill. Carteles, cursivas,
+canciones y dibujos quedan donde estaban.
+
 ## Qué hace
 
 - **Extrae subtítulos embebidos** de MKV y WebM con un parser Matroska propio, sin
@@ -28,6 +34,10 @@ It ships as an agent skill and as a single-file web app. See
 - **Glosario por serie** que persiste entre episodios, separado por idioma destino.
 - **Control de calidad** antes de entregar: líneas faltantes, etiquetas rotas,
   velocidad de lectura, líneas sin traducir y términos del glosario ignorados.
+- **Subtítulos desde el audio (beta)**: si el video no trae subtítulos, la skill
+  puede transcribir el habla con Whisper en tu máquina y traducir el resultado.
+  Requiere instalar `faster-whisper` y es menos confiable que el resto: conviene
+  revisarlo contra el video.
 - **Salida** en SRT, ASS o WebVTT, bilingüe opcional, con resincronización, y
   muxeo de la pista traducida dentro del video (skill, con `ffmpeg`).
 
@@ -68,8 +78,9 @@ python3 tools/package_skill.py     # genera dist/substran-studio.zip
 ```
 
 El ZIP contiene la carpeta `substran-studio/` con `SKILL.md`, el script, las
-referencias y la licencia. El script no hace llamadas de red, no pide claves y no
-modifica ni borra el video original.
+referencias y la licencia. El script no pide claves y no modifica ni borra el video
+original. No hace llamadas de red, salvo la función beta de transcripción, cuya
+librería descarga el modelo de voz la primera vez.
 
 ## App de escritorio
 
@@ -104,7 +115,8 @@ necesita que se sirva por `http://`: ejecutá `Substran-Studio-Server.bat` y us�
 ## Límites
 
 - Los subtítulos de imagen (PGS, VobSub, DVB) necesitan OCR y no se convierten.
-- Si el video no trae subtítulos, no se transcribe el audio.
+- La transcripción de audio es beta y sólo está en la skill: se equivoca con
+  nombres, canciones, ruido y voces superpuestas, y no distingue hablantes.
 - La app extrae de MKV y WebM. Para MP4 con subtítulos embebidos usá la skill con
   `ffmpeg`, o cargá el archivo de subtítulos aparte.
 - La reproducción depende de los códecs del navegador: H.264 + AAC funciona en

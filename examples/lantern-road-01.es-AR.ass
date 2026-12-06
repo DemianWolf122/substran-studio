@@ -1,0 +1,46 @@
+[Script Info]
+Title: The Lantern Road - 01
+ScriptType: v4.00+
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+PlayResX: 1280
+PlayResY: 720
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,DejaVu Sans,44,&H00FFFFFF,&H000000FF,&H00201020,&H80000000,-1,0,0,0,100,100,0,0,1,2.5,1,2,80,80,46,1
+Style: Sign,DejaVu Serif,40,&H0080E0FF,&H000000FF,&H00301808,&H80000000,-1,0,0,0,100,100,1,0,1,3,0,8,40,40,40,1
+Style: Song,DejaVu Sans,36,&H00FFD9B0,&H000000FF,&H00402010,&H80000000,0,-1,0,0,100,100,0,0,1,2,0,8,60,60,30,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Comment: 0,0:00:00.00,0:00:00.00,Default,,0,0,0,,--- cold open ---
+Dialogue: 0,0:00:01.00,0:00:04.00,Sign,,0,0,0,,{\fad(300,300)\pos(640,90)}Cruce de Ashford — 40 leguas hasta la capital
+Dialogue: 1,0:00:01.00,0:00:04.00,Sign,,0,0,0,,{\fad(300,300)\pos(640,90)\blur4\1a&H80&}Cruce de Ashford — 40 leguas hasta la capital
+Dialogue: 0,0:00:04.50,0:00:06.80,Default,Mira,0,0,0,,La tormenta se llevó el puente anoche.
+Dialogue: 0,0:00:07.00,0:00:09.60,Default,Tobin,0,0,0,,Entonces damos la vuelta.\NTres días por el pantano.
+Dialogue: 0,0:00:09.90,0:00:12.90,Default,Mira,0,0,0,,¿Tres días? El Festival de los Faroles\Nes {\i1}mañana{\i0} a la tarde.
+Dialogue: 0,0:00:13.20,0:00:15.40,Default,Tobin,0,0,0,,Ya sé. Por eso salimos ahora.
+Dialogue: 0,0:00:15.70,0:00:18.90,Default,Mira,0,0,0,,Sos imposible. Está bien.\NPero los faroles no los cargo yo.
+Dialogue: 0,0:00:19.20,0:00:21.00,Default,Tobin,0,0,0,,Nadie te lo pidió.
+Dialogue: 0,0:00:21.40,0:00:24.60,Default,,0,0,0,,- ¿Eso fue un trueno?\N- No. Fue mi panza.
+Dialogue: 0,0:00:25.00,0:00:28.20,Default,Mira,0,0,0,,{\i1}Siete años de viaje con él,\Ny todavía no los distingo.{\i0}
+Dialogue: 0,0:00:28.80,0:00:31.80,Sign,,0,0,0,,{\an8}Camino Viejo del Pantano\NEl viajero entra bajo su propio riesgo
+Dialogue: 0,0:00:32.20,0:00:35.00,Default,Tobin,0,0,0,,Dicen los Guardianes que el pantano\Nse traga al que miente.
+Dialogue: 0,0:00:35.30,0:00:37.80,Default,Mira,0,0,0,,Entonces mejor no digas\Nque te gusta cómo cocino.
+Dialogue: 0,0:00:38.10,0:00:39.40,Default,Tobin,0,0,0,,...Me gusta cómo cocinás.
+Dialogue: 0,0:00:39.70,0:00:41.20,Default,Mira,0,0,0,,[TIEMBLA EL SUELO]
+Dialogue: 0,0:00:41.50,0:00:43.40,Default,Mira,0,0,0,,¡Tobin! ¡Corré, idiota!
+Dialogue: 0,0:00:43.80,0:00:47.20,Default,Tobin,0,0,0,,¡Era un chiste! ¡Decile al pantano\Nque {\i1}obviamente{\i0} era un chiste!
+Dialogue: 0,0:00:47.60,0:00:50.40,Default,Mira,0,0,0,,No creo que el pantano\Ntenga sentido del humor.
+Dialogue: 0,0:00:50.80,0:00:53.60,Default,Warden,0,0,0,,Alto. Nadie cruza sin\Nel sello de un Guardián.
+Dialogue: 0,0:00:53.90,0:00:57.00,Default,Mira,0,0,0,,Tenemos que entregar 250 faroles\Nantes de la primera campanada.
+Dialogue: 0,0:00:57.30,0:01:00.20,Default,Warden,0,0,0,,¿Faroleros? ¿Por qué no lo dijeron antes?
+Dialogue: 0,0:01:00.50,0:01:03.20,Default,Tobin,0,0,0,,Estábamos algo ocupados\Ntratando de que no nos tragara.
+Dialogue: 0,0:01:03.60,0:01:06.60,Default,Warden,0,0,0,,Los Guardianes les van a iluminar\Nel camino. No se alejen.
+Dialogue: 0,0:01:07.00,0:01:10.50,Song,,0,0,0,,♪ Llevá la luz donde el camino se acaba ♪
+Dialogue: 0,0:01:10.80,0:01:14.30,Song,,0,0,0,,♪ y la oscuridad va a aprender tu nombre ♪
+Dialogue: 0,0:01:14.60,0:01:17.00,Default,Mira,0,0,0,,Te dije que íbamos a llegar.
+Dialogue: 0,0:01:17.30,0:01:19.60,Default,Tobin,0,0,0,,No dijiste nada parecido.
+Dialogue: 0,0:01:19.90,0:01:22.90,Sign,,0,0,0,,{\fad(400,0)\pos(640,330)\fs64}Continuará
+Dialogue: 0,0:01:19.90,0:01:22.90,Sign,,0,0,0,,{\p1\pos(640,400)\1c&H80E0FF&}m -160 0 l 160 0 160 3 -160 3{\p0}

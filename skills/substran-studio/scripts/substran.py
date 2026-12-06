@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Substran Studio engine: extract, prepare, check and rebuild subtitles.
 
-Standard library only (Python 3.8+). No network access. Optional: ffmpeg/ffprobe
-on PATH widen container support (MP4, MOV, TS...) and enable `mux`.
+Standard library only (Python 3.8+) and no network access for everything except
+`transcribe`. Optional: ffmpeg/ffprobe on PATH widen container support (MP4, MOV,
+TS...) and enable `mux`. `transcribe` (beta) needs the third-party faster-whisper
+package, which downloads its speech model on first use.
 
 Commands:
   probe     list subtitle tracks inside a video
@@ -12,6 +14,7 @@ Commands:
   apply     rebuild the translated subtitle file from a job
   convert   convert between srt / ass / vtt, optionally shifting timing
   glossary  per-show term glossary that persists between episodes
+  transcribe  BETA: speech to subtitles when a video has no subtitle track
   mux       add a subtitle file to a video as a new track (needs ffmpeg)
 """
 import argparse
@@ -23,7 +26,7 @@ import subprocess
 import sys
 import zlib
 
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 
 # ───────────────────────────── utilities ─────────────────────────────
 
@@ -1030,6 +1033,8 @@ def run_checks(meta, translations, file_problems, args):
         if e["id"] is not None and e["id"] not in tags_by_id:
             tags_by_id[e["id"]] = len(e["tags"])
     untranslated = 0
+    renderings = {}
+    spanish = (getattr(args, "lang", None) or "").lower().startswith("es")
     for it in meta["items"]:
         i, src = it["id"], it["t"]
         if i not in translations:
@@ -1060,6 +1065,36 @@ def run_checks(meta, translations, file_problems, args):
             lines = clean.split("\n")
             if len(lines) > 2:
                 warnings.append("id %d: %d lines (max 2)" % (i, len(lines)))
+        if meta["format"] != "ass":
+            longest = max(len(l) for l in clean.split("\n"))
+            if longest > args.max_line:
+                warnings.append("id %d: line of %d chars (max %d) — re-break or shorten"
+                                % (i, longest, args.max_line))
+        nums_src = set(re.findall(r"\d{2,}", src_clean))
+        nums_tr = set(re.findall(r"\d{2,}", clean))
+        if nums_src - nums_tr:
+            warnings.append("id %d: number(s) %s from the source are missing"
+                            % (i, ", ".join(sorted(nums_src - nums_tr))))
+        for mark in ("♪", "♫"):
+            if (mark in src_clean) != (mark in clean):
+                warnings.append("id %d: music mark %s must match the source" % (i, mark))
+        if len(re.findall(r"\[[^\]]+\]", src_clean)) != len(re.findall(r"\[[^\]]+\]", clean)):
+            warnings.append("id %d: [bracketed] sound tags differ from the source" % i)
+        dash = lambda t: sum(1 for l in t.split("\n") if re.match(r"\s*[-–—]\s*\S", l))
+        if dash(src_clean) >= 2 and dash(clean) != dash(src_clean):
+            warnings.append("id %d: two-speaker dashes lost (source has %d, translation %d)"
+                            % (i, dash(src_clean), dash(clean)))
+        if spanish:
+            for close, opener in (("?", "¿"), ("!", "¡")):
+                if clean.count(close) > clean.count(opener):
+                    warnings.append("id %d: missing opening %s" % (i, opener))
+                    break
+        key = re.sub(r"\s+", " ", src_clean.lower()).strip()
+        if len(key.split()) >= 2:
+            first = renderings.setdefault(key, (i, re.sub(r"\s+", " ", clean)))
+            if first[1] != re.sub(r"\s+", " ", clean):
+                warnings.append("id %d: same source line as id %d but translated differently"
+                                % (i, first[0]))
         low_src, low_tr = src_clean.lower(), clean.lower()
         for term, target in terms.items():
             if re.search(r"(?<!\w)%s(?!\w)" % re.escape(term.lower()), low_src) \
@@ -1109,6 +1144,7 @@ def cmd_apply(args):
         tr = translations[entry["id"]]
         if not strip_placeholders(tr).strip():
             continue
+        tr = "\n".join(re.sub(r"[ \t]{2,}", " ", l).strip() for l in tr.split("\n")).strip()
         if doc.fmt != "ass" and args.wrap and not entry["tags"]:
             tr = wrap_text(tr, args.wrap)
         text, _ = restore(tr, entry, doc.fmt, force=True)
@@ -1183,6 +1219,156 @@ def cmd_glossary(args):
                      ensure_ascii=False, indent=2))
 
 
+# ───────────────────────────── transcribe (beta) ─────────────────────────────
+
+SENTENCE_END = (".", "?", "!", "…", "。", "？", "！")
+CLAUSE_END = (",", ";", ":", "、", "，")
+CONNECTORS = set("and but or so because that which who when while if before after "
+                 "with for from along until than y o pero porque que cuando si con "
+                 "para como et ou mais que und oder aber e ma".split())
+
+
+def words_to_cues(words, max_chars=84, max_dur=6.0, gap=0.6, min_dur=0.8):
+    """Group (start_sec, end_sec, text) words into subtitle-sized cues.
+
+    Breaks on sentence ends and on pauses, never mid-word, and keeps each cue
+    within two 42-character lines and `max_dur` seconds.
+    """
+    cues, cur = [], []
+
+    def flush(upto=None):
+        part = cur if upto is None else cur[:upto]
+        if not part:
+            return
+        text = re.sub(r"\s+", " ", "".join(w[2] for w in part)).strip()
+        if text:
+            cues.append([part[0][0], part[-1][1], text])
+        del cur[:len(part)]
+
+    def overflow():
+        """Cue is full: cut at the last natural break in its second half."""
+        total = len("".join(x[2] for x in cur))
+        seen, best = 0, None
+        for j, x in enumerate(cur[:-1]):
+            seen += len(x[2])
+            if seen < total * 0.45:
+                continue
+            if x[2].strip().endswith(CLAUSE_END):
+                best = j + 1
+            elif cur[j + 1][2].strip().lower() in CONNECTORS and best is None:
+                best = j + 1
+        flush(best)
+
+    for w in words:
+        start, end, text = w
+        if not text.strip():
+            continue
+        if cur:
+            length = len("".join(x[2] for x in cur)) + len(text)
+            pause = start - cur[-1][1]
+            if pause >= gap:
+                flush()
+            elif length > max_chars or end - cur[0][0] > max_dur:
+                overflow()
+        cur.append((start, end, text))
+        length = len("".join(x[2] for x in cur))
+        stripped = text.strip()
+        if stripped.endswith(SENTENCE_END) and length >= 12:
+            flush()
+        elif stripped.endswith(CLAUSE_END) and length >= max_chars * 0.6:
+            flush()
+    flush()
+    out = []
+    for i, (start, end, text) in enumerate(cues):
+        nxt = cues[i + 1][0] if i + 1 < len(cues) else None
+        if end - start < min_dur:                 # readable minimum
+            end = start + min_dur
+        if nxt is not None and end > nxt - 0.04:
+            end = max(start + 0.2, nxt - 0.04)
+        out.append(Cue(int(round(start * 1000)), int(round(end * 1000)),
+                       wrap_text(text, 42)))
+    return out
+
+
+def _decode_audio(path):
+    """16 kHz mono float32 samples via ffmpeg, or the path itself without ffmpeg."""
+    if not have("ffmpeg"):
+        return path
+    import numpy as np
+    res = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-vn", "-ac", "1",
+                          "-ar", "16000", "-f", "s16le", "-"], capture_output=True)
+    if res.returncode != 0 or not res.stdout:
+        raise ValueError("could not read an audio track from %s: %s" % (
+            path, res.stderr.decode("utf-8", "replace").strip()[:200] or "no audio"))
+    return np.frombuffer(res.stdout, np.int16).astype(np.float32) / 32768.0
+
+
+def _asr_faster_whisper(args):
+    from faster_whisper import WhisperModel
+    model = WhisperModel(args.model, device=args.device,
+                         compute_type="int8" if args.device in ("cpu", "auto") else "float16")
+    segments, info = model.transcribe(
+        _decode_audio(args.media), language=args.language, task=args.task, word_timestamps=True,
+        vad_filter=True, beam_size=5, condition_on_previous_text=False)
+    words = []
+    for seg in segments:
+        if seg.words:
+            words += [(w.start, w.end, w.word) for w in seg.words]
+        else:
+            words.append((seg.start, seg.end, " " + seg.text.strip()))
+    return words, info.language, float(info.language_probability)
+
+
+def _asr_openai_whisper(args):
+    import whisper
+    model = whisper.load_model(args.model)
+    res = model.transcribe(_decode_audio(args.media), language=args.language, task=args.task,
+                           word_timestamps=True, condition_on_previous_text=False)
+    words = []
+    for seg in res.get("segments", []):
+        if seg.get("words"):
+            words += [(w["start"], w["end"], w["word"]) for w in seg["words"]]
+        else:
+            words.append((seg["start"], seg["end"], " " + seg["text"].strip()))
+    return words, res.get("language", ""), 0.0
+
+
+def cmd_transcribe(args):
+    if not os.path.isfile(args.media):
+        die("file not found: %s" % args.media)
+    backend = None
+    for name, module, fn in (("faster-whisper", "faster_whisper", _asr_faster_whisper),
+                             ("openai-whisper", "whisper", _asr_openai_whisper)):
+        try:
+            __import__(module)
+            backend = (name, fn)
+            break
+        except ImportError:
+            continue
+    if not backend:
+        die("transcription (beta) needs a speech-recognition package that is not "
+            "installed. Ask the user before installing: `pip install faster-whisper` "
+            "(the first run also downloads the '%s' model from Hugging Face)." % args.model)
+    try:
+        words, language, prob = backend[1](args)
+    except Exception as exc:  # third-party failure: report it, never crash silently
+        die("transcription failed (%s): %s" % (backend[0], exc))
+    cues = words_to_cues(words)
+    if not cues:
+        die("no speech was recognised in %s" % args.media)
+    out = args.output or "%s.%s.asr.srt" % (
+        os.path.splitext(args.media)[0], "en" if args.task == "translate" else (language or "und"))
+    write_text(out, dump_srt(cues))
+    print(json.dumps({
+        "beta": True, "output": out, "backend": backend[0], "model": args.model,
+        "language": language, "language_probability": round(prob, 3),
+        "task": args.task, "cues": len(cues),
+        "duration_sec": round(cues[-1].end / 1000.0, 1),
+        "note": "Machine transcription: names, rare words, songs and overlapping "
+                "speech are often wrong. Review before translating and tell the user."},
+        ensure_ascii=False, indent=2))
+
+
 # ───────────────────────────── mux ─────────────────────────────
 
 def cmd_mux(args):
@@ -1230,6 +1416,7 @@ def build_parser():
         sp.add_argument("--lang", help="target language code, e.g. es-ar")
         sp.add_argument("--glossary-dir", help="glossary folder (default ~/.substran/glossaries)")
         sp.add_argument("--max-cps", type=float, default=21, help="reading-speed warning threshold")
+        sp.add_argument("--max-line", type=int, default=42, help="line-length warning threshold")
         sp.add_argument("--limit", type=int, default=40, help="max problems printed per kind")
 
     s = sub.add_parser("probe", help="list subtitle tracks in a video")
@@ -1286,6 +1473,17 @@ def build_parser():
     s.add_argument("--remove", nargs="+", metavar="SRC")
     s.add_argument("--glossary-dir")
     s.set_defaults(fn=cmd_glossary)
+
+    s = sub.add_parser("transcribe", help="BETA: speech to subtitles (needs faster-whisper)")
+    s.add_argument("media", help="video or audio file")
+    s.add_argument("-o", "--output")
+    s.add_argument("--model", default="small",
+                   help="tiny, base, small, medium, large-v3 (bigger = slower, more accurate)")
+    s.add_argument("--language", help="spoken language code (auto-detected if omitted)")
+    s.add_argument("--task", choices=["transcribe", "translate"], default="transcribe",
+                   help="'translate' makes Whisper output English directly")
+    s.add_argument("--device", default="cpu", help="cpu, cuda or auto")
+    s.set_defaults(fn=cmd_transcribe)
 
     s = sub.add_parser("mux", help="add subtitles to a video as a new track (ffmpeg)")
     s.add_argument("video")

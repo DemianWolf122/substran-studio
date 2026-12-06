@@ -185,6 +185,70 @@ class TranslationJob(Base):
         self.assertIn("glossary term 'Returners' should be 'Retornados'", res.stdout)
 
 
+class QualityChecks(Base):
+    def job(self, source_lines):
+        srt = self.path("q.srt")
+        with open(srt, "w", encoding="utf-8") as fh:
+            for i, line in enumerate(source_lines):
+                fh.write("%d\n00:00:%02d,000 --> 00:00:%02d,000\n%s\n\n"
+                         % (i + 1, i * 5, i * 5 + 4, line))
+        return out_json("prepare", srt)["job"]
+
+    def test_flags_what_a_viewer_would_notice(self):
+        job = self.job(["We need 250 lanterns.", "♪ Carry the light ♪", "[DOOR SLAMS]",
+                        "- Was that you?\n- No.", "Are you sure?",
+                        "Stay close.", "Stay close."])
+        answers = iter(["Necesitamos faroles.", "Llevá la luz", "PORTAZO",
+                        "¿Fuiste vos? No.", "Estás seguro?", "No se alejen.",
+                        "Quédense cerca."])
+        self.translate(job, lambda t: next(answers))
+        out = run("check", job, "--lang", "es-ar").stdout
+        for expected in ("id 1: number(s) 250", "id 2: music mark", "id 3: [bracketed]",
+                         "id 4: two-speaker dashes lost", "id 5: missing opening ¿",
+                         "id 7: same source line as id 6"):
+            self.assertIn(expected, out)
+
+    def test_clean_translation_has_no_warnings(self):
+        job = self.job(["We need 250 lanterns.", "- Was that you?\n- No."])
+        answers = iter(["Necesitamos 250 faroles.", "- ¿Fuiste vos?\n- No."])
+        self.translate(job, lambda t: next(answers))
+        report = out_json("check", job, "--lang", "es-ar")
+        self.assertEqual(report["warnings"], [])
+        self.assertTrue(report["ok"])
+
+
+class Transcription(unittest.TestCase):
+    def test_words_become_readable_cues(self):
+        sys.path.insert(0, os.path.dirname(CLI))
+        import substran
+        text = ("Hello there, traveler. Have you seen the lighthouse keeper who walks "
+                "along the northern shore every evening before the tide comes in? No.")
+        words, t = [], 0.0
+        for w in text.split():
+            words.append((t, t + 0.25, " " + w))
+            t += 0.3 if not w.endswith(".") else 1.5
+        cues = substran.words_to_cues(words)
+        self.assertEqual(cues[0].text, "Hello there, traveler.")
+        self.assertEqual(cues[-1].text, "No.")
+        for a, b in zip(cues, cues[1:]):
+            self.assertLessEqual(a.end, b.start)            # never overlap
+        for c in cues:
+            self.assertLessEqual(len(c.text.split("\n")), 2)
+            self.assertTrue(all(len(l) <= 42 for l in c.text.split("\n")), c.text)
+            self.assertGreaterEqual(c.end - c.start, 200)
+        self.assertEqual(" ".join(c.text.replace("\n", " ") for c in cues), text)
+
+    def test_missing_speech_library_is_explained(self):
+        probe = subprocess.run([sys.executable, "-c", "import faster_whisper"],
+                               capture_output=True)
+        probe2 = subprocess.run([sys.executable, "-c", "import whisper"], capture_output=True)
+        if probe.returncode == 0 or probe2.returncode == 0:
+            self.skipTest("a speech library is installed")
+        res = run("transcribe", CLI, ok=False)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("pip install faster-whisper", res.stderr)
+
+
 @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
 class FfmpegBackend(Base):
     def test_mp4_mov_text_and_mux(self):
