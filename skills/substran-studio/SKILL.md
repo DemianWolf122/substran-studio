@@ -201,7 +201,7 @@ Speech-to-subtitles is a beta feature. It is less reliable than everything else
 here, and the user must be told so before and after.
 
 ```
-substran transcribe VIDEO --model small            # writes VIDEO.<lang>.asr.srt
+substran transcribe VIDEO                          # writes VIDEO.<lang>.asr.srt
 substran transcribe VIDEO --language ja --show "Show Name"
 ```
 
@@ -211,12 +211,18 @@ vocabulary. Without them, invented names and terms come out as unrelated
 sound-alike words; with them, most are spelled correctly.
 
 - It needs the third-party `faster-whisper` package (or `openai-whisper`), and
-  the first run downloads a speech model from Hugging Face (`small` is about
-  500 MB). Neither is bundled. If it is missing the command says so: ask the user
+  the first run downloads a speech model from Hugging Face (the default,
+  `large-v3-turbo`, is about 1.6 GB). Neither is bundled. If it is missing the command says so: ask the user
   before installing anything or downloading the model.
 - It runs locally. The audio is not uploaded anywhere.
-- Model choice: `small` is a reasonable default on a CPU; `medium` or `large-v3`
-  are more accurate and much slower. Pass `--language` when the user knows it.
+- Model choice: keep the default `large-v3-turbo`. On a two-core CPU it
+  transcribed a 24-minute episode in under five minutes and got names, terms and
+  homophones right far more often than `small`. Use `small` only when the
+  download or the machine is a problem, and say that accuracy drops. Pass
+  `--language` when the user knows it.
+- A subtitle track or an external subtitle file is always a better source than
+  the audio. Use transcription only when no text exists, and never describe its
+  result as exact.
 - Review the transcript against the bible before translating. Fix what the bible
   makes certain: a character's name or a glossary term written with the wrong
   characters, a set phrase with a wrong homophone. Where a line makes no sense
@@ -230,10 +236,10 @@ sound-alike words; with them, most are spelled correctly.
   into that title in testing). Add such terms after transcription instead.
 - What to expect on a real episode, from testing on a broadcast anime: calm
   dialogue is transcribed almost entirely correctly; roughly one line in six is
-  missed, nearly all of them shouts, attack names and lines under loud music or
-  effects; homophones are common (同格 heard as another word with the same
-  sound), and spell and technique names are usually wrong unless they are in the
-  glossary. Tell the user that fight scenes will have gaps.
+  missed whatever the model size, nearly all of them shouts, attack names and
+  lines under loud music or effects; some homophones remain, and spell and
+  technique names are unreliable unless they are in the glossary. Tell the user
+  that fight scenes will have gaps, and never fill a gap with an invented line.
 - Expect mistakes in names, rare words, songs, overlapping speech and noisy
   audio. Short lines can be misheard into something plausible that you cannot
   detect from the text alone.

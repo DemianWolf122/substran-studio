@@ -27,7 +27,7 @@ import subprocess
 import sys
 import zlib
 
-VERSION = "3.2.0"
+VERSION = "3.2.1"
 
 # ───────────────────────────── utilities ─────────────────────────────
 
@@ -1353,6 +1353,11 @@ def words_to_cues(words, max_chars=84, max_dur=6.0, gap=0.6, min_dur=0.8):
                 best = j + 1
             elif cur[j + 1][2].strip().lower() in CONNECTORS and best is None:
                 best = j + 1
+        if best is None:              # no punctuation at all: cut at the longest pause
+            pauses = [(cur[j + 1][0] - cur[j][1], j + 1) for j in range(len(cur) - 1)]
+            longest = max(pauses) if pauses else (0, None)
+            if longest[0] >= 0.2:
+                best = longest[1]
         flush(best)
 
     for w in words:
@@ -1616,8 +1621,9 @@ def build_parser():
     s = sub.add_parser("transcribe", help="BETA: speech to subtitles (needs faster-whisper)")
     s.add_argument("media", help="video or audio file")
     s.add_argument("-o", "--output")
-    s.add_argument("--model", default="small",
-                   help="tiny, base, small, medium, large-v3 (bigger = slower, more accurate)")
+    s.add_argument("--model", default="large-v3-turbo",
+                   help="large-v3-turbo (default), large-v3, medium, small, base, tiny; "
+                        "smaller models are faster and noticeably less accurate")
     s.add_argument("--language", help="spoken language code (auto-detected if omitted)")
     s.add_argument("--task", choices=["transcribe", "translate"], default="transcribe",
                    help="'translate' makes Whisper output English directly")
