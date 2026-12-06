@@ -71,7 +71,10 @@ margins, effects, timing) is written back unchanged.
 `prepare FILE` creates `FILE-without-extension.substran/`:
 
 - `job.json`: the map between cues, protected markup and item ids. Do not edit.
-- `chunks/chunk-NNN.src.json`: source lines to translate.
+- `chunks/chunk-NNN.src.json`: source lines to translate. Each item has `id` and
+  `t`, plus `who` (speaker, from the ASS Name field), `style` (ASS style when it
+  is not a plain dialogue style) and `ref` (the line of a `--reference` track
+  that overlaps in time) when available.
 - `chunks/chunk-NNN.tr.json`: written by the translator. Accepted shapes:
   `{"1": "text"}`, `[[1, "text"]]` or `[{"id": 1, "t": "text"}]`.
 
@@ -79,10 +82,18 @@ Running `prepare` again resets the chunks. `apply` re-reads the original subtitl
 file, so keep it in place until the job is finished. The folder can be deleted
 afterwards.
 
-## Glossary
+## Series bible and glossary
 
-One JSON file per show in `~/.substran/glossaries/` (or `--glossary-dir`, or the
-`SUBSTRAN_HOME` environment variable), with separate terms per target language.
+Per show, in `~/.substran/glossaries/` (or `--glossary-dir`, or the
+`SUBSTRAN_HOME` environment variable):
+
+- `<show>.lore.md`: the series bible, a Markdown file the translator reads and
+  edits. `show NAME --init` creates it from a template and prints it.
+- `<show>.json`: the glossary, with separate terms per target language. Keys are
+  source terms exactly as they appear in the subtitles, in any script.
+
+`transcribe --show NAME` passes every glossary key to the speech recogniser as
+expected vocabulary.
 `check --show NAME --lang CODE` warns when a source line contains a glossary term
 and the translation does not contain its agreed rendering.
 
@@ -93,8 +104,10 @@ do not match the source. It warns about:
 
 - more than 21 characters per second (`--max-cps`)
 - lines longer than 42 characters or more than 2 lines, in SRT/VTT (`--max-line`)
-- translations more than 2.6 times longer than the source
+- translations more than 2.6 times longer than the source (6 times when the
+  source is Japanese, Chinese or Korean, which are much denser)
 - lines identical to a multi-word source line
+- Japanese, Chinese or Korean characters left in a translation into another script
 - numbers of two or more digits that are missing from the translation
 - ♪ marks or `[bracketed]` sound tags that differ from the source
 - two-speaker lines that lost their dashes

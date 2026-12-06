@@ -46,17 +46,42 @@ substran extract VIDEO --all                # every text track
 The native format is kept by default, so ASS tracks keep their styles,
 positioning and typesetting. Add `--format srt` only if the user wants plain SRT.
 
-### 3. Load the show's glossary
+### 3. Know the show before you translate
+
+A line is only right if it fits the story. Japanese, Korean and Chinese leave out
+what many target languages must state (who is speaking, their gender, how formal
+they are with each other), so a translator without context guesses, and guesses
+wrong. Every show therefore has a series bible and a glossary that persist
+between episodes.
 
 ```
-substran glossary "Show Name" --lang es-ar
+substran show "Show Name" --lang es --init
 ```
 
-This prints the terms already decided for this show and language (character names,
-invented terms, honorific policy). Use them exactly. An empty result means this is
-the first episode. If web search is available and the show is a published work,
-you may look up the official localized names of characters and terms before
-translating, and tell the user you did. Never guess an "official" name.
+This prints the bible (`lore`), the glossary terms for that language and the path
+of the bible file, creating it from a template on first use.
+
+- **First episode of a show:** fill in the bible before translating a line. If
+  it is a published work and web search is available, look up the premise, the
+  character list with genders and relationships, and the official localized names
+  and terms for the target language; tell the user what you looked up. If you
+  cannot confirm something, write it under "Open questions" and ask the user
+  rather than guess. For an unpublished or unknown work, read the whole episode
+  first and build the bible from what the dialogue shows.
+- **Later episodes:** read the bible, use it, and add two or three lines to
+  "Story so far" when you finish.
+- Edit the bible file directly. Keep it under a page: characters (gender, role,
+  how they speak, how they address each other), translation policy (honorifics,
+  name order, formal or informal address), and terminology decisions.
+- Terms go in the glossary so the checker can enforce them. Use the term exactly
+  as it appears in the source subtitles as the key, in the source script:
+
+```
+substran glossary "Show Name" --lang es --add "潮守=Guardamareas" "船長=capitana"
+```
+
+Never invent an "official" name. A wrong name repeated for 12 episodes is worse
+than asking once.
 
 ### 4. Prepare the job
 
@@ -70,8 +95,24 @@ chunk holds numbered lines plus a little context from the neighbouring chunks:
 ```json
 {"chunk": 1, "of": 3, "write_translation_to": "chunk-001.tr.json",
  "context_before": [], "context_after": ["..."],
- "items": [[1, "Good morning, <1>senpai<2>!"], [2, "Tokyo Station"]]}
+ "items": [{"id": 1, "t": "Good morning, <1>senpai<2>!", "who": "Aki"},
+           {"id": 2, "t": "Tokyo Station", "style": "Sign"}]}
 ```
+
+`who` is the speaker when the subtitle file records it, and `style` is the
+subtitle style when it is not plain dialogue (signs, songs, thoughts, flashbacks).
+Use both: the speaker decides gender and register, and a sign is not dialogue.
+
+If the video has subtitle tracks in two languages (say Japanese and English),
+translate from the original language and attach the other as a cross-check:
+
+```
+substran prepare episode.jpn.ass --reference episode.eng.ass
+```
+
+Each item then carries `ref`, the other track's line at the same moment. The
+original decides the meaning; the reference helps with names and ambiguity. Where
+they disagree, trust the original and the bible.
 
 The summary reports what was skipped on purpose: vector drawings, empty lines and
 karaoke-timed song lines (add `--translate-karaoke` if the user wants songs
@@ -80,8 +121,9 @@ the same sign are merged into one item.
 
 ### 5. Translate, chunk by chunk, in order
 
-Read `references/translation-guide.md` once before the first chunk. Then for each
-chunk read the `.src.json` and write the `.tr.json` next to it, mapping every id to
+Read `references/translation-guide.md` once before the first chunk, and skim every
+chunk before translating the first one so you know where the episode goes. Then
+for each chunk read the `.src.json` and write the `.tr.json` next to it, mapping every id to
 its translation:
 
 ```json
@@ -97,6 +139,8 @@ Hard rules:
   translation, two lines at most.
 - `context_before` and `context_after` are for understanding only. Do not translate them.
 - Keep terms consistent with the glossary and with your earlier chunks.
+- Every line must agree with the bible: the speaker's gender, who they are
+  talking to and how formally, and what is happening in the scene.
 
 Translate whole chunks yourself. Do not write a script that calls a translation
 API, and do not leave lines in the source language unless they are names, songs
@@ -130,7 +174,8 @@ Useful options: `--format srt|ass|vtt`, `--bilingual` (original under each line)
 `--wrap 42` (rebalance long SRT/VTT lines into two), `--offset 250` (shift timing
 in milliseconds).
 
-Then save the terms you settled on so the next episode matches:
+Then save the terms you settled on and update "Story so far" in the bible, so
+the next episode matches:
 
 ```
 substran glossary "Show Name" --lang es-ar --add "Returners=Retornados" "Guild=Gremio"
@@ -155,8 +200,13 @@ here, and the user must be told so before and after.
 
 ```
 substran transcribe VIDEO --model small            # writes VIDEO.<lang>.asr.srt
-substran transcribe VIDEO --language ja --model medium
+substran transcribe VIDEO --language ja --show "Show Name"
 ```
+
+Build the bible and glossary (step 3) before transcribing and pass `--show`: the
+glossary's source-script terms are given to the recogniser as expected
+vocabulary. Without them, invented names and terms come out as unrelated
+sound-alike words; with them, most are spelled correctly.
 
 - It needs the third-party `faster-whisper` package (or `openai-whisper`), and
   the first run downloads a speech model from Hugging Face (`small` is about
@@ -165,9 +215,13 @@ substran transcribe VIDEO --language ja --model medium
 - It runs locally. The audio is not uploaded anywhere.
 - Model choice: `small` is a reasonable default on a CPU; `medium` or `large-v3`
   are more accurate and much slower. Pass `--language` when the user knows it.
-- Review the transcript before translating. Fix only what is certainly wrong
-  (a non-word, a name the user gave you spelled differently). Do not rewrite lines
-  to make them sound better: you did not hear the audio.
+- Review the transcript against the bible before translating. Fix what the bible
+  makes certain: a character's name or a glossary term written with the wrong
+  characters, a set phrase with a wrong homophone. Where a line makes no sense
+  and you can only infer what was said, apply your best reading and list that
+  line for the user as uncertain. Do not rewrite lines to make them sound
+  better: you did not hear the audio.
+- Translate directly from the transcribed language. Do not go through English.
 - Expect mistakes in names, rare words, songs, overlapping speech and noisy
   audio. Short lines can be misheard into something plausible that you cannot
   detect from the text alone.

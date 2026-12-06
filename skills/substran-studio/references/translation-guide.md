@@ -24,14 +24,53 @@ the target language. A viewer has one or two seconds per line and cannot re-read
   alone. Do not try to rhyme at the cost of sense.
 - Profanity and slang keep their intensity. Do not sanitise and do not escalate.
 
-## Anime and Asian drama
+## Fitting the story
 
-- Decide the honorific policy once per show and store it in the glossary
-  (for example `senpai=senpai`). Fansub style keeps -san, -kun, senpai, onii-chan.
-  A neutral or broadcast style drops or adapts them. Ask if the user has not said.
-- Name order follows the source subtitles unless the user says otherwise.
-- Attack names, techniques, ranks, organisations and invented terms go in the
-  glossary the first time you translate them.
+The viewer is watching the scene. A line that is correct in isolation and wrong
+for the scene is a wrong line.
+
+- Before each line, know who is speaking, to whom, and what just happened. Use
+  `who`, `style`, the surrounding lines and the series bible.
+- Pronouns and references must point at what is on screen: "it", "that", "him"
+  need the right gender and number in the target language.
+- A term keeps one translation for the whole series. If the glossary has it, use
+  it. If you coin one, add it.
+- Foreshadowing and callbacks depend on exact wording. When a line repeats or
+  echoes an earlier one, repeat your earlier translation.
+- Do not explain, soften or add information the original does not give. If the
+  original is ambiguous on purpose, keep it ambiguous.
+- If two readings are possible and the bible does not settle it, pick the one the
+  scene supports and note the line for the user.
+
+## Translating from Japanese
+
+- **Omitted subjects.** Japanese drops "I", "you", "he", "she". Supply the right
+  one from the scene, not a default.
+- **Gender.** Japanese rarely marks it; Spanish, French, Portuguese and Italian
+  mark it on adjectives, participles and titles. 疲れた from a woman is
+  "estoy cansada". 船長 addressed to a woman is "capitana". Check the bible.
+- **Formality.** です/ます, keigo and plain form map to formal or informal address
+  (usted/tú, vous/tu). Decide per pair of characters, record it in the bible and
+  keep it until the relationship changes on screen.
+- **Speech style as character.** 俺/僕/私/わし, sentence endings (ぞ, わ, のだ) and
+  dialects carry personality. Render the personality (gruff, childish, refined),
+  not the grammar.
+- **Honorifics.** Decide once per show and store it in the glossary (for example
+  `senpai=senpai`). Fansub style keeps -san, -kun, senpai, onii-chan. A neutral
+  or broadcast style drops or adapts them. Ask if the user has not said.
+- **Names.** Kanji names have several readings. Take the reading from the bible,
+  the official site or the audio, never from a guess. Name order follows the
+  policy in the bible.
+- **Set phrases.** いただきます, お疲れ様, よろしく have no single equivalent. Translate
+  what the character means in that moment.
+- **Wordplay and attack names.** Record the decision (kept, translated or both)
+  in the glossary the first time.
+- **Line order.** Japanese puts the verb last, so a sentence split over two
+  subtitles often needs its halves reordered in translation. Keep each half on
+  its own subtitle, timed to the speech, even if the grammar has to be reworked.
+
+Korean and Chinese raise the same issues: dropped subjects, speech levels in
+Korean, forms of address by kinship or rank in both.
 
 ## Spanish variants
 

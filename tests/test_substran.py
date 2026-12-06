@@ -47,7 +47,7 @@ class Base(unittest.TestCase):
                 continue
             with open(os.path.join(chunk_dir, name), encoding="utf-8") as fh:
                 data = json.load(fh)
-            result = {str(i): fn(t) for i, t in data["items"]}
+            result = {str(it["id"]): fn(it["t"]) for it in data["items"]}
             with open(os.path.join(chunk_dir, data["write_translation_to"]), "w",
                       encoding="utf-8") as fh:
                 json.dump(result, fh, ensure_ascii=False)
@@ -109,9 +109,9 @@ class TranslationJob(Base):
         self.assertEqual(info["skipped"], {"drawing": 1})
         with open(info["chunks"][0], encoding="utf-8") as fh:
             items = json.load(fh)["items"]
-        self.assertEqual(items[0], [1, "Good morning, <1>senpai<2>!"])
-        self.assertEqual(items[1], [2, "Tokyo Station"])
-        self.assertEqual(items[2], [3, "First line\nSecond line"])
+        self.assertEqual(items[0], {"id": 1, "t": "Good morning, <1>senpai<2>!", "who": "Aki"})
+        self.assertEqual(items[1], {"id": 2, "t": "Tokyo Station"})
+        self.assertEqual(items[2], {"id": 3, "t": "First line\nSecond line"})
         table = {"Good morning, <1>senpai<2>!": "¡Buen día, <1>senpai<2>!",
                  "Tokyo Station": "Estación de Tokio",
                  "First line\nSecond line": "Primera línea\nSegunda línea"}
@@ -215,6 +215,49 @@ class QualityChecks(Base):
         report = out_json("check", job, "--lang", "es-ar")
         self.assertEqual(report["warnings"], [])
         self.assertTrue(report["ok"])
+
+
+class SeriesContext(Base):
+    def test_reference_track_and_style_hints(self):
+        ja, en = self.path("ep.ja.ass"), self.path("ep.en.srt")
+        with open(ja, "w", encoding="utf-8") as fh:
+            fh.write("[Script Info]\n\n[Events]\nFormat: Layer, Start, End, Style, Name, "
+                     "MarginL, MarginR, MarginV, Effect, Text\n"
+                     "Dialogue: 0,0:00:01.00,0:00:03.00,Default,灯里,0,0,0,,疲れた。\n"
+                     "Dialogue: 0,0:00:04.00,0:00:06.00,Sign,,0,0,0,,灯台島\n")
+        with open(en, "w", encoding="utf-8") as fh:
+            fh.write("1\n00:00:01,100 --> 00:00:02,900\nI'm tired.\n\n"
+                     "2\n00:00:04,000 --> 00:00:06,000\nLighthouse Island\n\n"
+                     "3\n00:00:20,000 --> 00:00:22,000\nUnrelated line\n")
+        info = out_json("prepare", ja, "--reference", en)
+        with open(info["chunks"][0], encoding="utf-8") as fh:
+            items = json.load(fh)["items"]
+        self.assertEqual(items[0], {"id": 1, "t": "疲れた。", "who": "灯里", "ref": "I'm tired."})
+        self.assertEqual(items[1], {"id": 2, "t": "灯台島", "style": "Sign",
+                                    "ref": "Lighthouse Island"})
+        gdir = self.path("g")
+        run("glossary", "Star Route", "--lang", "es", "--glossary-dir", gdir,
+            "--add", "灯台島=Isla del Faro")
+        answers = iter(["Estoy cansada.", "灯台島"])
+        self.translate(info["job"], lambda t: next(answers))
+        out = run("check", info["job"], "--show", "Star Route", "--lang", "es",
+                  "--glossary-dir", gdir).stdout
+        self.assertIn("id 2: Japanese/Chinese/Korean characters left untranslated", out)
+        self.assertIn("id 2: glossary term '灯台島' should be 'Isla del Faro'", out)
+        self.assertNotIn("id 1:", out)
+
+    def test_show_bible_is_created_and_returned(self):
+        gdir = self.path("g")
+        first = out_json("show", "Star Route", "--glossary-dir", gdir)
+        self.assertFalse(first["lore_exists"])
+        made = out_json("show", "Star Route", "--init", "--glossary-dir", gdir)
+        self.assertTrue(made["lore_created_from_template"])
+        self.assertIn("## Characters", made["lore"])
+        with open(made["lore_file"], "a", encoding="utf-8") as fh:
+            fh.write("\nAkari is the captain (female).\n")
+        again = out_json("show", "Star Route", "--init", "--lang", "es", "--glossary-dir", gdir)
+        self.assertFalse(again["lore_created_from_template"])
+        self.assertIn("Akari is the captain (female).", again["lore"])
 
 
 class Transcription(unittest.TestCase):

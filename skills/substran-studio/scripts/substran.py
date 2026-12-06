@@ -13,6 +13,7 @@ Commands:
   check     quality-control the translated chunks of a job
   apply     rebuild the translated subtitle file from a job
   convert   convert between srt / ass / vtt, optionally shifting timing
+  show      per-show series bible (lore) plus glossary
   glossary  per-show term glossary that persists between episodes
   transcribe  BETA: speech to subtitles when a video has no subtitle track
   mux       add a subtitle file to a video as a new track (needs ffmpeg)
@@ -26,7 +27,7 @@ import subprocess
 import sys
 import zlib
 
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 
 # ───────────────────────────── utilities ─────────────────────────────
 
@@ -923,6 +924,23 @@ def cmd_extract(args):
                      ensure_ascii=False, indent=2))
 
 
+PLAIN_STYLES = {"default", "main", "dialogue", "dialog", "normal", "regular", "text",
+                "subtitle", "subs"}
+
+
+def reference_text(reference, start, end):
+    """Text of the reference-track cues that overlap [start, end] in time."""
+    out = []
+    for r_start, r_end, text in reference:
+        if r_start >= end:
+            break
+        overlap = min(end, r_end) - max(start, r_start)
+        shorter = max(1, min(end - start, r_end - r_start))
+        if overlap > 0 and overlap >= 0.4 * shorter and text not in out:
+            out.append(text)
+    return " / ".join(out)
+
+
 def job_paths(job):
     return os.path.join(job, "job.json"), os.path.join(job, "chunks")
 
@@ -935,6 +953,13 @@ def cmd_prepare(args):
         shutil.rmtree(chunk_dir)
     os.makedirs(chunk_dir)
     items, entries, seen, skipped = [], [], {}, {}
+    reference = None
+    if args.reference:
+        ref_doc = load_doc(args.reference)
+        reference = sorted(((c.start, c.end, strip_placeholders(
+            protect(c.text, ref_doc.fmt)["plain"]).replace("\n", " "))
+            for c in ref_doc.cues), key=lambda r: r[0])
+        reference = [r for r in reference if r[2]]
     for i, cue in enumerate(doc.cues):
         info = protect(cue.text, doc.fmt)
         if info["skip"] == "karaoke" and args.translate_karaoke:
@@ -951,8 +976,20 @@ def cmd_prepare(args):
             else:
                 entry["id"] = len(items) + 1
                 seen[key] = entry["id"]
-                items.append({"id": entry["id"], "t": info["plain"],
-                              "start": cue.start, "end": cue.end})
+                item = {"id": entry["id"], "t": info["plain"],
+                        "start": cue.start, "end": cue.end}
+                fields = cue.fields or {}
+                who = (fields.get("Name") or fields.get("Actor") or "").strip()
+                style = (fields.get("Style") or "").strip()
+                if who:
+                    item["who"] = who
+                if style and style.lower().lstrip("*") not in PLAIN_STYLES:
+                    item["style"] = style
+                if reference:
+                    ref = reference_text(reference, cue.start, cue.end)
+                    if ref:
+                        item["ref"] = ref
+                items.append(item)
         entries.append(entry)
     if not items:
         die("nothing to translate in %s" % args.subs)
@@ -967,7 +1004,8 @@ def cmd_prepare(args):
         payload = {"chunk": n, "of": len(chunks),
                    "write_translation_to": name + ".tr.json",
                    "context_before": before, "context_after": after,
-                   "items": [[it["id"], it["t"]] for it in chunk]}
+                   "items": [{k: it[k] for k in ("id", "t", "who", "style", "ref")
+                              if k in it} for it in chunk]}
         write_text(os.path.join(chunk_dir, name + ".src.json"),
                    json.dumps(payload, ensure_ascii=False, indent=1))
     meta = {"version": VERSION, "source": os.path.abspath(args.subs), "format": doc.fmt,
@@ -1034,7 +1072,9 @@ def run_checks(meta, translations, file_problems, args):
             tags_by_id[e["id"]] = len(e["tags"])
     untranslated = 0
     renderings = {}
-    spanish = (getattr(args, "lang", None) or "").lower().startswith("es")
+    lang = (getattr(args, "lang", None) or "").lower()
+    spanish = lang.startswith("es")
+    cjk_target = lang[:2] in ("ja", "zh", "ko") or not lang
     for it in meta["items"]:
         i, src = it["id"], it["t"]
         if i not in translations:
@@ -1054,7 +1094,9 @@ def run_checks(meta, translations, file_problems, args):
         if clean == src_clean.strip() and len(re.findall(r"[^\W\d_]{2,}", clean)) >= 3:
             untranslated += 1
             warnings.append("id %d: identical to source (untranslated?)" % i)
-        if len(clean) > max(30, 2.6 * len(src_clean)):
+        # CJK scripts pack far more into each character than alphabets do
+        dense = bool(CJK.search(src_clean)) and not CJK.search(clean)
+        if len(clean) > max(30, (6.0 if dense else 2.6) * len(src_clean)):
             warnings.append("id %d: much longer than the source (%d vs %d chars)"
                             % (i, len(clean), len(src_clean)))
         dur = (it["end"] - it["start"]) / 1000.0
@@ -1095,10 +1137,14 @@ def run_checks(meta, translations, file_problems, args):
             if first[1] != re.sub(r"\s+", " ", clean):
                 warnings.append("id %d: same source line as id %d but translated differently"
                                 % (i, first[0]))
+        if not cjk_target and CJK.search(clean):
+            warnings.append("id %d: Japanese/Chinese/Korean characters left untranslated" % i)
         low_src, low_tr = src_clean.lower(), clean.lower()
         for term, target in terms.items():
-            if re.search(r"(?<!\w)%s(?!\w)" % re.escape(term.lower()), low_src) \
-                    and target.lower() not in low_tr:
+            pattern = re.escape(term.lower())
+            if not CJK.search(term):
+                pattern = r"(?<!\w)%s(?!\w)" % pattern
+            if re.search(pattern, low_src) and target.lower() not in low_tr:
                 warnings.append("id %d: glossary term '%s' should be '%s'" % (i, term, target))
     extra = sorted(set(translations) - {it["id"] for it in meta["items"]})
     if extra:
@@ -1197,6 +1243,54 @@ def glossary_load(path):
     return {"langs": {}}
 
 
+LORE_TEMPLATE = """# {show}: series bible
+
+Keep this short and factual. It is read before every episode.
+
+## Premise and world
+<!-- 3-6 lines: setting, what the story is about, tone. -->
+
+## Characters
+<!-- One line each. Gender and relationships decide grammar in many target
+languages, so never leave them to guesswork. -->
+| Name (source script) | Name in translation | Gender | Role | How they speak | How they address others |
+|---|---|---|---|---|---|
+
+## Translation policy
+- Honorifics: <!-- kept (-san, senpai) or adapted -->
+- Name order: <!-- family-given or given-family -->
+- Formality: <!-- who uses formal / informal address with whom -->
+- Attack names, spells, titles: <!-- translated or kept -->
+
+## Story so far
+<!-- 2-3 lines per episode, newest last. -->
+
+## Open questions
+<!-- Readings, genders or terms you could not confirm. -->
+"""
+
+
+def lore_path(show, folder=None):
+    return glossary_path(show, folder)[:-len(".json")] + ".lore.md"
+
+
+def cmd_show(args):
+    gpath = glossary_path(args.show, args.glossary_dir)
+    lpath = lore_path(args.show, args.glossary_dir)
+    data = glossary_load(gpath)
+    created = False
+    if not os.path.isfile(lpath) and args.init:
+        write_text(lpath, LORE_TEMPLATE.format(show=args.show))
+        created = True
+    lore = read_text(lpath) if os.path.isfile(lpath) else None
+    langs = data.get("langs", {})
+    print(json.dumps({
+        "show": args.show, "lore_file": lpath, "lore_exists": lore is not None,
+        "lore_created_from_template": created, "glossary_file": gpath,
+        "terms": langs.get(args.lang.lower(), {}) if args.lang else langs,
+        "lore": lore}, ensure_ascii=False, indent=2))
+
+
 def cmd_glossary(args):
     path = glossary_path(args.show, args.glossary_dir)
     data = glossary_load(path)
@@ -1221,6 +1315,7 @@ def cmd_glossary(args):
 
 # ───────────────────────────── transcribe (beta) ─────────────────────────────
 
+CJK = re.compile("[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]")
 SENTENCE_END = (".", "?", "!", "…", "。", "？", "！")
 CLAUSE_END = (",", ";", ":", "、", "，")
 CONNECTORS = set("and but or so because that which who when while if before after "
@@ -1231,8 +1326,9 @@ CONNECTORS = set("and but or so because that which who when while if before afte
 def words_to_cues(words, max_chars=84, max_dur=6.0, gap=0.6, min_dur=0.8):
     """Group (start_sec, end_sec, text) words into subtitle-sized cues.
 
-    Breaks on sentence ends and on pauses, never mid-word, and keeps each cue
-    within two 42-character lines and `max_dur` seconds.
+    Breaks on sentence ends, pauses and recogniser segment boundaries (a word
+    with empty text), never mid-word, and keeps each cue within two
+    42-character lines and `max_dur` seconds.
     """
     cues, cur = [], []
 
@@ -1261,6 +1357,10 @@ def words_to_cues(words, max_chars=84, max_dur=6.0, gap=0.6, min_dur=0.8):
 
     for w in words:
         start, end, text = w
+        if text == "":                # recogniser segment boundary
+            if len("".join(x[2] for x in cur).strip()) >= 4:
+                flush()
+            continue
         if not text.strip():
             continue
         if cur:
@@ -1303,19 +1403,46 @@ def _decode_audio(path):
     return np.frombuffer(res.stdout, np.int16).astype(np.float32) / 32768.0
 
 
+def asr_prompt(args):
+    """Names and terms that help the recogniser spell this show's vocabulary."""
+    words = []
+    if args.show:
+        data = glossary_load(glossary_path(args.show, args.glossary_dir))
+        for terms in data.get("langs", {}).values():
+            words += [t for t in terms if t not in words]
+    if args.prompt:
+        words.append(args.prompt)
+    if not words:
+        return None
+    # Written as a punctuated sentence: a bare word list makes Whisper drop
+    # punctuation, and the cue builder needs sentence ends.
+    if any(CJK.search(w) for w in words):
+        return "、".join(words) + "。"
+    return ", ".join(words) + "."
+
+
 def _asr_faster_whisper(args):
     from faster_whisper import WhisperModel
     model = WhisperModel(args.model, device=args.device,
                          compute_type="int8" if args.device in ("cpu", "auto") else "float16")
-    segments, info = model.transcribe(
-        _decode_audio(args.media), language=args.language, task=args.task, word_timestamps=True,
-        vad_filter=True, beam_size=5, condition_on_previous_text=False)
+    options = dict(language=args.language, task=args.task, word_timestamps=True,
+                   vad_filter=True, beam_size=5, condition_on_previous_text=False)
+    prompt = asr_prompt(args)
+    audio = _decode_audio(args.media)
+    if prompt:
+        try:   # hotwords reach every 30 s window; initial_prompt only the first
+            segments, info = model.transcribe(audio, hotwords=prompt, **options)
+        except TypeError:
+            segments, info = model.transcribe(audio, initial_prompt=prompt, **options)
+    else:
+        segments, info = model.transcribe(audio, **options)
     words = []
     for seg in segments:
         if seg.words:
             words += [(w.start, w.end, w.word) for w in seg.words]
         else:
             words.append((seg.start, seg.end, " " + seg.text.strip()))
+        words.append((seg.end, seg.end, ""))        # segment boundary marker
     return words, info.language, float(info.language_probability)
 
 
@@ -1323,13 +1450,15 @@ def _asr_openai_whisper(args):
     import whisper
     model = whisper.load_model(args.model)
     res = model.transcribe(_decode_audio(args.media), language=args.language, task=args.task,
-                           word_timestamps=True, condition_on_previous_text=False)
+                           word_timestamps=True, condition_on_previous_text=False,
+                           initial_prompt=asr_prompt(args))
     words = []
     for seg in res.get("segments", []):
         if seg.get("words"):
             words += [(w["start"], w["end"], w["word"]) for w in seg["words"]]
         else:
             words.append((seg["start"], seg["end"], " " + seg["text"].strip()))
+        words.append((seg["end"], seg["end"], ""))  # segment boundary marker
     return words, res.get("language", ""), 0.0
 
 
@@ -1362,7 +1491,7 @@ def cmd_transcribe(args):
     print(json.dumps({
         "beta": True, "output": out, "backend": backend[0], "model": args.model,
         "language": language, "language_probability": round(prob, 3),
-        "task": args.task, "cues": len(cues),
+        "task": args.task, "vocabulary_hint": asr_prompt(args), "cues": len(cues),
         "duration_sec": round(cues[-1].end / 1000.0, 1),
         "note": "Machine transcription: names, rare words, songs and overlapping "
                 "speech are often wrong. Review before translating and tell the user."},
@@ -1439,6 +1568,9 @@ def build_parser():
     s.add_argument("--job", help="job folder (default <subs>.substran)")
     s.add_argument("--chunk", type=int, default=250, help="cues per chunk")
     s.add_argument("--context", type=int, default=8, help="previous lines shown as context")
+    s.add_argument("--reference", metavar="SUBS",
+                   help="second subtitle file of the same video (e.g. the Japanese "
+                        "track); its overlapping lines are attached as 'ref'")
     s.add_argument("--translate-karaoke", action="store_true",
                    help="also translate karaoke-timed lines (timing effects are dropped)")
     s.set_defaults(fn=cmd_prepare)
@@ -1466,6 +1598,13 @@ def build_parser():
     s.add_argument("--wrap", type=int, default=0)
     s.set_defaults(fn=cmd_convert)
 
+    s = sub.add_parser("show", help="print a show's series bible (lore) and glossary")
+    s.add_argument("show")
+    s.add_argument("--lang", help="only this target language's terms")
+    s.add_argument("--init", action="store_true", help="create the lore file from a template")
+    s.add_argument("--glossary-dir")
+    s.set_defaults(fn=cmd_show)
+
     s = sub.add_parser("glossary", help="show or edit a per-show glossary")
     s.add_argument("show")
     s.add_argument("--lang", required=True)
@@ -1483,6 +1622,9 @@ def build_parser():
     s.add_argument("--task", choices=["transcribe", "translate"], default="transcribe",
                    help="'translate' makes Whisper output English directly")
     s.add_argument("--device", default="cpu", help="cpu, cuda or auto")
+    s.add_argument("--show", help="show name: its glossary terms guide name recognition")
+    s.add_argument("--prompt", help="extra names or terms expected in the audio")
+    s.add_argument("--glossary-dir")
     s.set_defaults(fn=cmd_transcribe)
 
     s = sub.add_parser("mux", help="add subtitles to a video as a new track (ffmpeg)")

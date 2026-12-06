@@ -19,6 +19,10 @@ La muestra de arriba sale de `examples/`: una pista ASS en inglés extraída de 
 y su traducción al español rioplatense hecha con la skill. Carteles, cursivas,
 canciones y dibujos quedan donde estaban.
 
+En `examples/anime-desde-audio/` hay un segundo caso: una escena con audio en
+japonés y sin subtítulos, transcripta y traducida al español con la biblia de la
+serie (`lore.md`) y su glosario.
+
 ## Qué hace
 
 - **Extrae subtítulos embebidos** de MKV y WebM con un parser Matroska propio, sin
@@ -31,13 +35,21 @@ canciones y dibujos quedan donde estaban.
 - **Traduce sin romper nada**: los tiempos, los estilos ASS, el posicionamiento y
   las etiquetas (`<i>`, `{\an8}`, colores) se separan antes de traducir y se
   vuelven a colocar después. Los dibujos vectoriales y el karaoke quedan intactos.
-- **Glosario por serie** que persiste entre episodios, separado por idioma destino.
+- **Biblia y glosario por serie** que persisten entre episodios: premisa,
+  personajes con su género y cómo se tratan, política de honoríficos y términos.
+  En japonés casi nada de eso está en la frase y en español hay que decirlo
+  (`疲れた` dicho por una mujer es "estoy cansada"; `船長` es "capitana" si la
+  capitana es mujer), así que cada línea se traduce contra el lore de la serie.
+- **Pistas de contexto por línea**: quién habla y si es diálogo, cartel o canción,
+  y opcionalmente una segunda pista (por ejemplo japonés + inglés) como referencia.
 - **Control de calidad** antes de entregar: líneas faltantes, etiquetas rotas,
   velocidad de lectura, líneas sin traducir y términos del glosario ignorados.
 - **Subtítulos desde el audio (beta)**: si el video no trae subtítulos, la skill
   puede transcribir el habla con Whisper en tu máquina y traducir el resultado.
-  Requiere instalar `faster-whisper` y es menos confiable que el resto: conviene
-  revisarlo contra el video.
+  Funciona con audio en japonés y otros idiomas, y usa el glosario de la serie
+  para reconocer nombres y términos inventados. Requiere instalar
+  `faster-whisper` y es menos confiable que el resto: conviene revisarlo contra
+  el video.
 - **Salida** en SRT, ASS o WebVTT, bilingüe opcional, con resincronización, y
   muxeo de la pista traducida dentro del video (skill, con `ffmpeg`).
 
