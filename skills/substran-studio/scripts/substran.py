@@ -16,6 +16,7 @@ Commands:
   show      per-show series bible (lore) plus glossary
   glossary  per-show term glossary that persists between episodes
   transcribe  BETA: speech to subtitles when a video has no subtitle track
+  ocr       BETA: read subtitles that are burned into the picture
   mux       add a subtitle file to a video as a new track (needs ffmpeg)
 """
 import argparse
@@ -27,7 +28,7 @@ import subprocess
 import sys
 import zlib
 
-VERSION = "3.2.1"
+VERSION = "3.3.0"
 
 # ───────────────────────────── utilities ─────────────────────────────
 
@@ -1503,6 +1504,143 @@ def cmd_transcribe(args):
         ensure_ascii=False, indent=2))
 
 
+# ───────────────────────────── on-screen subtitles (beta) ─────────────────────────────
+
+TESS_LANG = {"en": "eng", "es": "spa", "pt": "por", "fr": "fra", "de": "deu", "it": "ita",
+             "ja": "jpn", "ko": "kor", "zh": "chi_sim", "ru": "rus", "ar": "ara",
+             "nl": "nld", "pl": "pol", "tr": "tur", "id": "ind", "vi": "vie",
+             "th": "tha", "hi": "hin", "he": "heb"}
+
+
+def _read_pgm(path):
+    with open(path, "rb") as fh:
+        data = fh.read()
+    parts, pos = [], 0
+    while len(parts) < 4:                      # P5, width, height, maxval
+        while data[pos:pos + 1].isspace():
+            pos += 1
+        end = pos
+        while not data[end:end + 1].isspace():
+            end += 1
+        parts.append(data[pos:end])
+        pos = end
+    return data[pos + 1:]
+
+
+def ocr_segments(signatures, fps, min_ink=12, max_change=0.35):
+    """Group consecutive frames that show the same text. Returns
+    [(first_frame, last_frame, best_frame)], best = the frame with most ink."""
+    segments, cur = [], None
+    for i, sig in enumerate(signatures):
+        ink = sum(sig)
+        same = False
+        if cur is not None and ink >= min_ink:
+            diff = sum(1 for a, b in zip(sig, cur["sig"]) if a != b)
+            union = sum(1 for a, b in zip(sig, cur["sig"]) if a or b)
+            same = diff <= max_change * max(1, union)
+        if same:
+            cur["last"] = i
+            if ink > cur["ink"]:
+                cur["ink"], cur["best"] = ink, i
+        else:
+            if cur is not None:
+                segments.append((cur["first"], cur["last"], cur["best"]))
+            cur = {"first": i, "last": i, "best": i, "ink": ink, "sig": sig} \
+                if ink >= min_ink else None
+    if cur is not None:
+        segments.append((cur["first"], cur["last"], cur["best"]))
+    return segments
+
+
+def clean_ocr_text(raw):
+    """Keep the lines that look like language, drop recognition debris."""
+    lines = []
+    for line in raw.splitlines():
+        line = re.sub(r"\s+", " ", line).strip(" |_~`^*<>{}[]\\/")
+        if len(line) < 2:
+            continue
+        letters = sum(ch.isalpha() for ch in line)
+        if letters < 2 or letters < 0.6 * len(line.replace(" ", "")):
+            continue
+        words = re.findall(r"[^\W\d_]+", line)
+        if not CJK.search(line) and max(len(w) for w in words) < 3 and len(words) > 2:
+            continue                             # "a A o E l" style debris
+        lines.append(line)
+    return "\n".join(lines[-2:])
+
+
+def cmd_ocr(args):
+    import difflib
+    import tempfile
+    if not have("ffmpeg") or not have("tesseract"):
+        die("reading on-screen subtitles (beta) needs ffmpeg and tesseract on PATH. "
+            "Ask the user before installing them.")
+    if not os.path.isfile(args.video):
+        die("file not found: %s" % args.video)
+    lang = TESS_LANG.get(lang2(args.lang), args.lang)
+    listed = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True)
+    available = (listed.stdout + listed.stderr).split()
+    if lang not in available:
+        die("tesseract has no data for '%s'. Installed: %s" % (
+            lang, ", ".join(a for a in available if a.isalpha() or "_" in a)[:300]))
+    height = min(0.6, max(0.1, args.height))
+    y = "0" if args.region == "top" else "ih*%.3f" % (1 - height)
+    work = tempfile.mkdtemp(prefix="substran-ocr-")
+    try:
+        graph = (
+            "[0:v]fps=%g,crop=iw:ih*%.3f:0:%s,scale=960:-2,format=gray,split[a][b];"
+            "[a]lut=y='if(gt(val,%d),255,0)'[w];"
+            "[b]lut=y='if(lt(val,70),255,0)',dilation,dilation,dilation,dilation[d];"
+            "[w][d]blend=all_mode=multiply,negate,split[m][n];"
+            "[n]scale=96:-2:flags=area[t]" % (args.fps, height, y, args.brightness))
+        res = subprocess.run(
+            ["ffmpeg", "-v", "error", "-nostdin", "-i", args.video, "-an",
+             "-filter_complex", graph,
+             "-map", "[m]", "-fps_mode", "passthrough", os.path.join(work, "m_%06d.png"),
+             "-map", "[t]", "-fps_mode", "passthrough", os.path.join(work, "t_%06d.pgm")],
+            capture_output=True, text=True)
+        tiny = sorted(f for f in os.listdir(work) if f.endswith(".pgm"))
+        if res.returncode != 0 or not tiny:
+            die("could not read the video frames: %s" % (res.stderr.strip()[-300:] or "no frames"))
+        signatures = [bytes(1 if b < 232 else 0 for b in _read_pgm(os.path.join(work, f)))
+                      for f in tiny]
+        cues = []
+        for first, last, best in ocr_segments(signatures, args.fps):
+            if last - first + 1 < 2:               # one frame: flash or noise
+                continue
+            image = os.path.join(work, "m_%06d.png" % (best + 1))
+            out = subprocess.run(["tesseract", image, "-", "-l", lang, "--psm", "6"],
+                                 capture_output=True, text=True).stdout
+            text = clean_ocr_text(out)
+            if not text:
+                continue
+            start, end = first / args.fps, (last + 1) / args.fps
+            if cues:
+                prev = cues[-1]
+                alike = difflib.SequenceMatcher(None, prev.text.lower(), text.lower()).ratio()
+                if start * 1000 - prev.end < 800 and alike >= 0.75:
+                    prev.end = int(end * 1000)     # same line, re-read with jitter
+                    if len(text) > len(prev.text):
+                        prev.text = text
+                    continue
+            cues.append(Cue(int(start * 1000), int(end * 1000), text))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    if not cues:
+        die("no on-screen subtitles were found in the %s %d%% of the picture. Try "
+            "--region top, a different --height, or a lower --brightness for "
+            "coloured text." % (args.region, round(height * 100)))
+    out_path = args.output or "%s.%s.ocr.srt" % (os.path.splitext(args.video)[0], lang)
+    write_text(out_path, dump_srt(cues))
+    print(json.dumps({
+        "beta": True, "output": out_path, "language": lang, "cues": len(cues),
+        "frames": len(signatures), "timing_precision_sec": round(1.0 / args.fps, 2),
+        "note": "Read from the picture: expect missing accents and swapped letters "
+                "(l/I/1, rn/m). Fix obvious misreadings before translating. Timing is "
+                "approximate. Works for light text with a dark outline."},
+        ensure_ascii=False, indent=2))
+
+
 # ───────────────────────────── mux ─────────────────────────────
 
 def cmd_mux(args):
@@ -1632,6 +1770,19 @@ def build_parser():
     s.add_argument("--prompt", help="extra names or terms expected in the audio")
     s.add_argument("--glossary-dir")
     s.set_defaults(fn=cmd_transcribe)
+
+    s = sub.add_parser("ocr", help="BETA: read subtitles burned into the picture "
+                                   "(needs ffmpeg and tesseract)")
+    s.add_argument("video")
+    s.add_argument("--lang", required=True, help="language of the on-screen text, e.g. es, en")
+    s.add_argument("-o", "--output")
+    s.add_argument("--region", choices=["bottom", "top"], default="bottom")
+    s.add_argument("--height", type=float, default=0.27,
+                   help="fraction of the picture to scan (default 0.27)")
+    s.add_argument("--fps", type=float, default=4, help="frames examined per second")
+    s.add_argument("--brightness", type=int, default=215,
+                   help="minimum brightness of subtitle text, 0-255 (default 215)")
+    s.set_defaults(fn=cmd_ocr)
 
     s = sub.add_parser("mux", help="add subtitles to a video as a new track (ffmpeg)")
     s.add_argument("video")

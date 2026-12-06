@@ -1,6 +1,6 @@
 ---
 name: substran-studio
-description: Extracts embedded subtitles from video files (MKV, WebM, MP4) and translates subtitle files (SRT, ASS/SSA, WebVTT) into natural, consistent target-language subtitles while keeping timing, styles and formatting intact. Can also create subtitles from speech when a video has none (beta). Use when the user asks to translate subtitles, extract or rip subtitles from a video, subtitle an anime, series episode or recording in another language, convert between subtitle formats, or add translated subtitles to a video.
+description: Extracts embedded subtitles from video files (MKV, WebM, MP4) and translates subtitle files (SRT, ASS/SSA, WebVTT) into natural, consistent target-language subtitles while keeping timing, styles and formatting intact. Can also read subtitles burned into the picture and create subtitles from speech when a video has none (both beta). Use when the user asks to translate subtitles, extract or rip subtitles from a video, subtitle an anime, series episode or recording in another language, convert between subtitle formats, or add translated subtitles to a video.
 when_to_use: Trigger on "translate these subtitles", "translate this .srt/.ass", "extract the subs from this mkv", "subtitle this episode in Spanish", "make bilingual subtitles", "convert ass to srt", "mux the subtitles into the video".
 argument-hint: "<video-or-subtitle-file> [target language] [show name]"
 ---
@@ -32,10 +32,15 @@ Read the track list before choosing. Prefer a full dialogue track in the languag
 you translate best from (usually English), not a "Signs & Songs" or forced track.
 Tracks with `"text": false` are image subtitles (PGS, VobSub, DVB): they cannot be
 extracted as text. Say so plainly and ask for a text track or an external file.
-If there are no subtitle tracks at all, say so and offer the beta speech
-transcription described in "Videos without subtitles" below. Subtitles that are
-burned into the picture ("hardsubs") are not a track: they cannot be extracted or
-removed, and a translated track would sit on top of them.
+If there are no subtitle tracks at all, say so and ask whether the video shows
+subtitles on screen. Sources, from most to least faithful:
+
+1. a text subtitle track or an external subtitle file;
+2. subtitles burned into the picture, read with `ocr` (beta);
+3. the audio, with `transcribe` (beta).
+
+Use the best one available and say which one you used. Both beta routes are
+described in "Videos without subtitles" below.
 
 ### 2. Extract
 
@@ -197,6 +202,36 @@ modified.
 
 ## Videos without subtitles (beta)
 
+### Subtitles burned into the picture
+
+"Hardsubs" are part of the image, not a track. They cannot be extracted exactly
+or removed, but they can be read:
+
+```
+substran ocr VIDEO --lang es            # writes VIDEO.spa.ocr.srt
+substran ocr VIDEO --lang en --region top --height 0.2
+```
+
+- Needs `ffmpeg` and `tesseract` (with the language's data) on PATH. Neither is
+  bundled: ask the user before installing. Nothing is uploaded.
+- `--lang` is the language of the text on screen, not the target language.
+- It expects light text with a dark outline in the bottom 27% of the picture,
+  the usual subtitle style. For other layouts use `--region`, `--height` and
+  `--brightness`.
+- On a 24-minute episode it recovered nearly every dialogue line in about two
+  and a half minutes. Expect missing accents, swapped look-alike letters and a
+  few fragments where the text is animated or sits on a bright background.
+  Correct obvious misreadings before translating; drop fragments that are not
+  language. Timing is accurate to about a quarter of a second.
+- A translated track will sit on top of the burned-in text. Tell the user; a
+  different vertical position (`{\an8}` for top) is the usual workaround.
+- When the video has both burned-in subtitles and speech in another language,
+  read the subtitles and use them as the source. If the user wants the
+  translation checked against the original speech, transcribe as well and attach
+  one to the other with `prepare --reference`.
+
+### From the audio
+
 Speech-to-subtitles is a beta feature. It is less reliable than everything else
 here, and the user must be told so before and after.
 
@@ -266,7 +301,10 @@ sound-alike words; with them, most are spelled correctly.
   It never deletes or overwrites the source video.
 - Network: none, except `transcribe`, whose speech library downloads its model on
   first use. Nothing else in this skill connects to the internet.
-- Image-based subtitles need OCR, which is not part of this skill. Do not fake it.
+- Image subtitle tracks (PGS, VobSub) are not read. `ocr` reads text burned into
+  the video picture only.
+- Separating voices from music before transcribing was tested and did not
+  recover missed lines. Do not suggest it as a fix.
 - Never present a machine transcription as verified.
 - If Python is unavailable, you can still translate a plain `.srt` by hand:
   keep every index and timestamp line byte-for-byte and change only the text.

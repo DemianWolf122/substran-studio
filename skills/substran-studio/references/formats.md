@@ -15,6 +15,18 @@ WebVTT (`S_TEXT/WEBVTT`, `D_WEBVTT/*`) and, through ffmpeg, MP4 timed text
 Not supported: image subtitles (PGS `S_HDMV/PGS`, VobSub `S_VOBSUB`, DVB), which
 need OCR. Videos with no subtitle track can go through `transcribe` (beta).
 
+## On-screen subtitles (beta)
+
+`ocr` samples the video four times a second (`--fps`), keeps the subtitle band of
+the picture, isolates bright pixels that sit next to dark ones (text with an
+outline), groups consecutive frames that show the same text, and reads the
+clearest frame of each group with Tesseract. Lines that are mostly not letters
+are discarded, and re-readings of the same line are merged. Output is
+`<video>.<tesseract-language>.ocr.srt`. Requires `ffmpeg` and `tesseract`.
+
+It does not read image subtitle tracks (PGS, VobSub), vertical text, or text
+without an outline on a bright background.
+
 ## Speech transcription (beta)
 
 `transcribe` runs a local Whisper model through `faster-whisper` (preferred) or

@@ -292,6 +292,49 @@ class Transcription(unittest.TestCase):
         self.assertIn("pip install faster-whisper", res.stderr)
 
 
+class OnScreenSubtitles(Base):
+    def test_frames_showing_the_same_text_become_one_segment(self):
+        sys.path.insert(0, os.path.dirname(CLI))
+        import substran
+        blank = bytes(200)
+        line_a = bytes([1] * 40 + [0] * 160)
+        line_a2 = bytes([1] * 38 + [0] * 162)          # same line, slight jitter
+        line_b = bytes([0] * 100 + [1] * 60 + [0] * 40)
+        frames = [blank, line_a, line_a2, line_a, blank, line_b, line_b, blank]
+        self.assertEqual(substran.ocr_segments(frames, 4), [(1, 3, 1), (5, 6, 5)])
+
+    def test_recognition_debris_is_dropped(self):
+        sys.path.insert(0, os.path.dirname(CLI))
+        import substran
+        self.assertEqual(substran.clean_ocr_text("| Hola, ¿cómo estás?\n"), "Hola, ¿cómo estás?")
+        self.assertEqual(substran.clean_ocr_text("a A o E l i\n1 ] ; 7 |\n"), "")
+        self.assertEqual(substran.clean_ocr_text("x\nPrimera línea\nSegunda línea"),
+                         "Primera línea\nSegunda línea")
+
+    @unittest.skipUnless(HAVE_FFMPEG and shutil.which("tesseract"),
+                         "ffmpeg or tesseract not installed")
+    def test_reads_burned_in_text(self):
+        font = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+        if not os.path.isfile(font):
+            self.skipTest("test font not available")
+        clip = self.path("hard.mp4")
+        draw = ("drawtext=fontfile=%s:text='%s':fontsize=44:fontcolor=white:borderw=3:"
+                "bordercolor=black:x=(w-tw)/2:y=h-90:enable='between(t,%s)'")
+        vf = ",".join([draw % (font, "The bridge is gone", "1,3"),
+                       draw % (font, "Then we go around", "4,6.5")])
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        "gradients=s=1280x720:r=24:d=8:c0=0x203060:c1=0x905030:speed=0.02", "-vf", vf, "-c:v", "mpeg4",
+                        "-q:v", "3", clip], check=True)
+        out = self.path("hard.srt")
+        info = out_json("ocr", clip, "--lang", "en", "-o", out)
+        self.assertTrue(info["beta"])
+        text = open(out, encoding="utf-8").read()
+        self.assertIn("The bridge is gone", text)
+        self.assertIn("Then we go around", text)
+        self.assertEqual(info["cues"], 2)
+        self.assertRegex(text, r"00:00:0[01],\d{3} --> 00:00:0[23],\d{3}")
+
+
 @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
 class FfmpegBackend(Base):
     def test_mp4_mov_text_and_mux(self):

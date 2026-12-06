@@ -44,6 +44,10 @@ serie (`lore.md`) y su glosario.
   y opcionalmente una segunda pista (por ejemplo japonés + inglés) como referencia.
 - **Control de calidad** antes de entregar: líneas faltantes, etiquetas rotas,
   velocidad de lectura, líneas sin traducir y términos del glosario ignorados.
+- **Subtítulos pegados a la imagen (beta)**: si el video los tiene "quemados", la
+  skill los lee de la pantalla con `ffmpeg` y `tesseract` y los usa como fuente.
+  En un episodio de 24 minutos recuperó casi todas las líneas de diálogo en unos
+  dos minutos y medio, con errores menores de lectura.
 - **Subtítulos desde el audio (beta)**: si el video no trae subtítulos, la skill
   puede transcribir el habla con Whisper en tu máquina y traducir el resultado.
   Funciona con audio en japonés y otros idiomas, y usa el glosario de la serie
@@ -126,14 +130,16 @@ necesita que se sirva por `http://`: ejecutá `Substran-Studio-Server.bat` y us�
 
 ## Límites
 
-- Los subtítulos de imagen (PGS, VobSub, DVB) necesitan OCR y no se convierten.
+- Las pistas de subtítulos de imagen (PGS, VobSub, DVB) no se convierten.
 - La transcripción de audio es beta y sólo está en la skill: se equivoca con
   nombres, canciones, ruido y voces superpuestas, y no distingue hablantes. En una
   prueba con un episodio real de anime, el diálogo tranquilo salió casi todo bien
   y se perdió cerca de una línea de cada seis, sobre todo gritos y nombres de
   ataques en las peleas.
-- Los subtítulos pegados a la imagen ("hardsubs") no son una pista: no se pueden
-  extraer ni quitar.
+- Los subtítulos pegados a la imagen se pueden leer pero no quitar: la pista
+  traducida queda encima, salvo que se la ubique arriba.
+- Separar las voces de la música antes de transcribir no recuperó líneas en las
+  pruebas, así que no forma parte de la skill.
 - No superpone subtítulos sobre un sitio de streaming. Para eso hace falta una
   extensión de navegador, que es un proyecto aparte.
 - La app extrae de MKV y WebM. Para MP4 con subtítulos embebidos usá la skill con
