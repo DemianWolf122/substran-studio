@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""End-to-end tests for the Substran engine. Run: python3 tests/test_substran.py"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CLI = os.path.join(ROOT, "skills", "substran-studio", "scripts", "substran.py")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import make_fixture  # noqa: E402
+
+HAVE_FFMPEG = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
+
+
+def run(*args, ok=True):
+    res = subprocess.run([sys.executable, CLI] + list(args), capture_output=True, text=True)
+    if ok and res.returncode != 0:
+        raise AssertionError("substran %s failed:\n%s%s" % (args, res.stdout, res.stderr))
+    return res
+
+
+def out_json(*args):
+    return json.loads(run(*args).stdout)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="substran-test-")
+        self.mkv = os.path.join(self.tmp, "show.mkv")
+        with open(self.mkv, "wb") as fh:
+            fh.write(make_fixture.build())
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def path(self, name):
+        return os.path.join(self.tmp, name)
+
+    def translate(self, job, fn):
+        chunk_dir = os.path.join(job, "chunks")
+        for name in sorted(os.listdir(chunk_dir)):
+            if not name.endswith(".src.json"):
+                continue
+            with open(os.path.join(chunk_dir, name), encoding="utf-8") as fh:
+                data = json.load(fh)
+            result = {str(i): fn(t) for i, t in data["items"]}
+            with open(os.path.join(chunk_dir, data["write_translation_to"]), "w",
+                      encoding="utf-8") as fh:
+                json.dump(result, fh, ensure_ascii=False)
+
+
+class NativeMatroska(Base):
+    def test_probe_lists_tracks(self):
+        tracks = out_json("probe", self.mkv, "--backend", "native")["tracks"]
+        self.assertEqual([t["codec"] for t in tracks],
+                         ["S_TEXT/UTF8", "S_TEXT/ASS", "S_HDMV/PGS"])
+        self.assertEqual([t["text"] for t in tracks], [True, True, False])
+        self.assertEqual(tracks[1]["title"], "日本語")
+        self.assertFalse(tracks[1]["default"])
+
+    def test_extract_compressed_srt_and_unknown_size_cluster(self):
+        out = self.path("a.srt")
+        info = out_json("extract", self.mkv, "--track", "0", "--backend", "native", "-o", out)
+        self.assertEqual(info["extracted"][0]["cues"], 4)
+        text = open(out, encoding="utf-8").read()
+        self.assertIn("00:00:01,000 --> ", text)
+        self.assertIn("<i>How are you</i> today?", text)
+        self.assertIn("Line one\nLine two", text)
+        self.assertIn("00:00:19,000 --> ", text)   # block in the unknown-size cluster
+
+    def test_extract_ass_keeps_styles_and_tags(self):
+        out = self.path("a.ass")
+        run("extract", self.mkv, "--track", "1", "--backend", "native", "-o", out)
+        text = open(out, encoding="utf-8").read()
+        self.assertIn("Style: Main,Arial,48", text)
+        self.assertIn("Dialogue: 0,0:00:01.10,0:00:02.60,Main,Aki,0,0,0,,"
+                      "Good morning, {\\i1}senpai{\\i0}!", text)
+
+    def test_language_pick_and_image_track_error(self):
+        info = out_json("extract", self.mkv, "--lang", "ja", "--backend", "native",
+                        "-o", self.path("j.ass"))
+        self.assertEqual(info["extracted"][0]["track"], 1)
+        res = run("extract", self.mkv, "--track", "2", "--backend", "native", ok=False)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("image-based", res.stderr)
+
+    @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
+    def test_native_matches_ffmpeg(self):
+        a, b = self.path("n.srt"), self.path("f.srt")
+        run("extract", self.mkv, "--track", "0", "--backend", "native", "-o", a)
+        run("extract", self.mkv, "--track", "0", "--backend", "ffmpeg", "-o", b)
+        texts = []
+        for p in (a, b):
+            blocks = open(p, encoding="utf-8").read().strip().split("\n\n")
+            texts.append([blk.split("\n", 2)[2] for blk in blocks])
+        self.assertEqual(texts[0], texts[1])
+
+
+class TranslationJob(Base):
+    def test_ass_round_trip_preserves_markup(self):
+        ass = self.path("ep.ass")
+        run("extract", self.mkv, "--track", "1", "--backend", "native", "-o", ass)
+        info = out_json("prepare", ass)
+        self.assertEqual(info["to_translate"], 3)
+        self.assertEqual(info["skipped"], {"drawing": 1})
+        with open(info["chunks"][0], encoding="utf-8") as fh:
+            items = json.load(fh)["items"]
+        self.assertEqual(items[0], [1, "Good morning, <1>senpai<2>!"])
+        self.assertEqual(items[1], [2, "Tokyo Station"])
+        self.assertEqual(items[2], [3, "First line\nSecond line"])
+        table = {"Good morning, <1>senpai<2>!": "¡Buen día, <1>senpai<2>!",
+                 "Tokyo Station": "Estación de Tokio",
+                 "First line\nSecond line": "Primera línea\nSegunda línea"}
+        self.translate(info["job"], table.get)
+        self.assertEqual(run("check", info["job"]).returncode, 0)
+        out = self.path("ep.es.ass")
+        run("apply", info["job"], "-o", out)
+        text = open(out, encoding="utf-8").read()
+        self.assertIn(",Main,Aki,0,0,0,,¡Buen día, {\\i1}senpai{\\i0}!", text)
+        self.assertIn(",,{\\an8}Estación de Tokio", text)
+        self.assertIn(",,Primera línea\\NSegunda línea", text)
+        self.assertIn("{\\p1}m 0 0 l 10 0 10 10{\\p0}", text)   # drawing untouched
+        self.assertIn("Style: Main,Arial,48", text)
+        self.assertIn("0:00:01.10,0:00:02.60", text)
+
+    def test_check_catches_missing_and_broken_placeholders(self):
+        srt = self.path("ep.srt")
+        run("extract", self.mkv, "--track", "0", "--backend", "native", "-o", srt)
+        info = out_json("prepare", srt, "--chunk", "2")
+        self.assertEqual(len(info["chunks"]), 2)
+        res = run("check", info["job"], ok=False)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("missing file", res.stdout)
+        self.translate(info["job"], lambda t: "traducido sin etiquetas")
+        res = run("check", info["job"], ok=False)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("placeholders must be", res.stdout)
+        self.assertNotEqual(run("apply", info["job"], ok=False).returncode, 0)
+        self.translate(info["job"], lambda t: t.replace("How are you", "Cómo estás")
+                       .replace("Hello there.", "Hola."))
+        out = self.path("ep.es.vtt")
+        run("apply", info["job"], "-o", out, "--format", "vtt", "--offset", "500")
+        text = open(out, encoding="utf-8").read()
+        self.assertTrue(text.startswith("WEBVTT"))
+        self.assertIn("00:00:01.500 --> ", text)
+        self.assertIn("<i>Cómo estás</i> today?", text)
+
+    def test_bilingual_wrap_and_convert(self):
+        srt = self.path("long.srt")
+        with open(srt, "w", encoding="utf-8") as fh:
+            fh.write("1\n00:00:01,000 --> 00:00:06,000\n"
+                     "This is quite a long subtitle line that keeps going for a while\n")
+        info = out_json("prepare", srt)
+        self.translate(info["job"], lambda t: "Esta es una línea de subtítulo bastante "
+                       "larga que sigue un buen rato")
+        out = self.path("long.es.srt")
+        run("apply", info["job"], "-o", out, "--wrap", "42")
+        body = open(out, encoding="utf-8").read().strip().split("\n")[2:]
+        self.assertEqual(len(body), 2)
+        self.assertTrue(all(len(l) <= 42 for l in body))
+        run("apply", info["job"], "-o", out, "--bilingual")
+        self.assertIn("This is quite a long subtitle line", open(out, encoding="utf-8").read())
+        ass = self.path("long.ass")
+        run("convert", out, ass)
+        self.assertIn("[Events]", open(ass, encoding="utf-8").read())
+
+    def test_glossary_persists_and_is_enforced(self):
+        gdir = self.path("gloss")
+        run("glossary", "My Show", "--lang", "es-AR", "--glossary-dir", gdir,
+            "--add", "Returners=Retornados", "senpai=senpai")
+        terms = out_json("glossary", "my show", "--lang", "es-ar",
+                         "--glossary-dir", gdir)["terms"]
+        self.assertEqual(terms["Returners"], "Retornados")
+        srt = self.path("g.srt")
+        with open(srt, "w", encoding="utf-8") as fh:
+            fh.write("1\n00:00:01,000 --> 00:00:04,000\nThe Returners are here.\n")
+        info = out_json("prepare", srt)
+        self.translate(info["job"], lambda t: "Los Regresados están acá.")
+        res = run("check", info["job"], "--show", "My Show", "--lang", "es-ar",
+                  "--glossary-dir", gdir)
+        self.assertIn("glossary term 'Returners' should be 'Retornados'", res.stdout)
+
+
+@unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
+class FfmpegBackend(Base):
+    def test_mp4_mov_text_and_mux(self):
+        srt = self.path("in.srt")
+        with open(srt, "w", encoding="utf-8") as fh:
+            fh.write("1\n00:00:00,500 --> 00:00:01,500\nHello from MP4\n")
+        mp4 = self.path("clip.mp4")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        "color=c=black:s=64x64:d=2", "-i", srt, "-c:v", "mpeg4",
+                        "-c:s", "mov_text", "-metadata:s:s:0", "language=eng", mp4],
+                       check=True)
+        tracks = out_json("probe", mp4)["tracks"]
+        self.assertEqual(tracks[0]["format"], "srt")
+        out = self.path("clip.srt")
+        run("extract", mp4, "-o", out)
+        self.assertIn("Hello from MP4", open(out, encoding="utf-8").read())
+        muxed = self.path("clip.es.mkv")
+        run("mux", mp4, out, "-o", muxed, "--lang", "spa", "--title", "Español", "--default")
+        tracks = out_json("probe", muxed)["tracks"]
+        self.assertEqual(len(tracks), 2)
+        self.assertEqual(tracks[1]["language"], "spa")
+        self.assertTrue(tracks[1]["default"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

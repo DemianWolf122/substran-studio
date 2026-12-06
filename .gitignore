@@ -24,3 +24,7 @@ node_modules/
 dist/
 build/
 *.log
+
+# Substran translation jobs and packaged skill
+*.substran/
+__pycache__/

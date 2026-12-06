@@ -1,101 +1,129 @@
 # Substran Studio
 
-Traductor de subtítulos + reproductor de video, todo en un único archivo HTML.
-Pensado para anime y series: cargás un `.mkv` (o cualquier video), extrae los
-subtítulos embebidos automáticamente, los traduce con Claude, los renderiza
-sobre el video en vivo, y los descargás como `.srt`.
+Extracción y traducción de subtítulos, en dos formas:
 
-![Substran Studio](./screenshot.png)
+- **Skill para agentes** (`skills/substran-studio/`): Claude Code, Codex, Cursor y
+  compatibles extraen los subtítulos de un video, los traducen y devuelven el archivo
+  terminado, sin que copies ni pegues nada.
+- **App de escritorio** (`Substran-Studio.html`): un único archivo HTML con
+  reproductor, editor y traducción asistida. Doble click y funciona.
 
-## Features
+*English: Substran Studio extracts embedded subtitles from MKV/WebM/MP4 and
+translates SRT, ASS and WebVTT files while preserving timing, styles and tags.
+It ships as an agent skill and as a single-file web app. See
+[`skills/substran-studio/SKILL.md`](./skills/substran-studio/SKILL.md).*
 
-- 🎬 **Reproductor de video estilo Substran** — controles custom (sin chrome
-  nativo de HTML5), modo cine, fullscreen, auto-hide chrome, atajos de
-  teclado completos.
-- 📦 **Extracción de subs embebidos de MKV** — pure JS, parsea EBML/Matroska
-  y exporta tracks de subtítulos embebidos (S_TEXT/UTF8 y S_TEXT/ASS) como
-  SRT automáticamente. Sin servidor, sin ffmpeg.
-- 🚀 **Traducción con Claude Opus 4.7** — copy-paste workflow contra
-  [Claude.ai](https://claude.ai). 1 sola llamada al LLM por episodio entero
-  (compatible con cuota Max sin gastar API).
-- 📚 **Glosario per-show persistente** — los nombres propios y términos
-  inventados (Returners, Starvation, Senpai, etc.) se guardan en
-  `localStorage` y se reutilizan entre episodios para mantener
-  consistencia.
-- 🎨 **Estilo de subtítulos configurable** — tamaño, color, opacidad de
-  fondo, posición vertical, sincronización (offset ±5s).
-- ✏️ **Editor inline de cues** — click una cue para saltar el video ahí,
-  doble click para editarla.
-- 🌍 **10+ idiomas** — Inglés, japonés, coreano, chino, francés, alemán,
-  portugués, italiano + 4 variantes de español (neutro LatAm,
-  rioplatense voseo, mexicano, peninsular España).
-- 🎭 **8 presets de tono** — neutro, anime fansub, formal, casual,
-  literario, técnico, humor sarcástico, drama serio.
-- 🔒 **100% local** — sin servidores, sin tracking, sin telemetría. Tu
-  video nunca sale de tu PC. Sólo el texto de los subtítulos viaja a
-  Claude.ai durante la traducción.
+## Qué hace
 
-## Cómo usar (más rápido posible)
+- **Extrae subtítulos embebidos** de MKV y WebM con un parser Matroska propio, sin
+  instalar nada: lee el archivo por partes, así que el tamaño del video no es un
+  límite. Soporta SRT, ASS/SSA y WebVTT, pistas comprimidas con zlib y archivos
+  muxeados en vivo. Con `ffmpeg` instalado, la skill también lee MP4, MOV y TS.
+- **Lista todas las pistas** y elige la de diálogo completo antes que una de
+  "Signs & Songs" o forzada. Las pistas de imagen (PGS, VobSub) se informan como no
+  extraíbles en vez de fallar en silencio.
+- **Traduce sin romper nada**: los tiempos, los estilos ASS, el posicionamiento y
+  las etiquetas (`<i>`, `{\an8}`, colores) se separan antes de traducir y se
+  vuelven a colocar después. Los dibujos vectoriales y el karaoke quedan intactos.
+- **Glosario por serie** que persiste entre episodios, separado por idioma destino.
+- **Control de calidad** antes de entregar: líneas faltantes, etiquetas rotas,
+  velocidad de lectura, líneas sin traducir y términos del glosario ignorados.
+- **Salida** en SRT, ASS o WebVTT, bilingüe opcional, con resincronización, y
+  muxeo de la pista traducida dentro del video (skill, con `ffmpeg`).
 
-1. Bajá `Substran-Studio.html` de las
-   [releases](https://github.com/DemianWolf122/substran-studio/releases) o
-   directo desde este repo.
-2. **Doble click** → se abre en tu browser default (Chrome / Edge / Firefox).
-3. **Arrastrá** un `.mkv` (o `.mp4`, `.webm`) a la ventana. Si el video
-   tiene subs embebidos, Substran los extrae automático y los carga.
-4. Click **🚀 Traducir** → te abre un modal con un prompt grande copiado a
-   tu portapapeles + un campo para pegar la respuesta de Claude.
-5. Click **🔗 Abrir Claude.ai** → pegás (`Ctrl+V`) → Claude responde con un
-   JSON con todas las traducciones.
-6. Copiás la respuesta de Claude → la pegás en el campo del modal de
-   Substran → click **✅ Aplicar traducción**.
-7. Los subtítulos traducidos aparecen sobre el video al instante.
-8. **💾 Descargar .srt** cuando termines.
+## Skill para agentes
 
-## Atajos de teclado
+```
+skills/substran-studio/
+├── SKILL.md                      instrucciones para el agente
+├── scripts/substran.py           motor (Python 3.8+, sin dependencias, sin red)
+└── references/
+    ├── translation-guide.md      criterio de traducción, variantes de español, tonos
+    └── formats.md                formatos, etiquetas y límites
+```
+
+Instalación manual en Claude Code:
+
+```bash
+cp -r skills/substran-studio ~/.claude/skills/
+```
+
+Después alcanza con pedirlo: *"extraé los subs de este mkv y traducilos al español
+rioplatense"*.
+
+El motor también se puede usar solo desde la terminal:
+
+```bash
+S=skills/substran-studio/scripts/substran.py
+python3 $S probe episodio.mkv                    # ver las pistas
+python3 $S extract episodio.mkv --lang en        # extraer la de inglés
+python3 $S convert episodio.eng.ass episodio.srt # convertir formato
+python3 $S --help
+```
+
+### Publicar en un marketplace de skills
+
+```bash
+python3 tools/package_skill.py     # genera dist/substran-studio.zip
+```
+
+El ZIP contiene la carpeta `substran-studio/` con `SKILL.md`, el script, las
+referencias y la licencia. El script no hace llamadas de red, no pide claves y no
+modifica ni borra el video original.
+
+## App de escritorio
+
+1. Bajá `Substran-Studio.html` y abrilo con doble click (Chrome, Edge o Firefox).
+2. Arrastrá un video `.mkv` o `.webm`: los subtítulos embebidos se extraen solos y
+   podés elegir la pista en el panel. También acepta `.srt`, `.ass` y `.vtt`.
+3. Click en **Traducir**: se copia el prompt, lo pegás en
+   [Claude.ai](https://claude.ai) y pegás la respuesta de vuelta en la app.
+4. Los subtítulos traducidos aparecen sobre el video. Editá lo que quieras y
+   descargá en `.srt` o `.vtt`.
+
+Incluye reproductor con controles propios, modo cine, editor de líneas, estilo de
+subtítulos configurable, sincronización y glosario por serie guardado en el
+navegador. Todo corre local: el video nunca sale de tu PC, y sólo el texto de los
+subtítulos viaja a Claude.ai cuando vos lo pegás.
 
 | Tecla | Acción |
 |-------|--------|
-| `Space` / `K` | Play/pause |
-| `←` / `→` | Seek ±10s |
+| `Space` / `K` | Play/pausa |
+| `←` / `→` | ±10 s |
 | `↑` / `↓` | Volumen ±5% |
-| `M` | Mute |
+| `M` | Silenciar |
 | `F` | Pantalla completa |
-| `C` | Modo cine (oculta sidebar) |
-| `S` | Ciclar subs (Traducido → Original → Bilingüe → Off) |
-| `0-9` | Seek a 0%, 10%, ..., 90% del video |
+| `C` | Modo cine |
+| `S` | Ciclar subtítulos (traducido, original, bilingüe, apagado) |
+| `0-9` | Saltar al 0%, 10%… 90% |
 
-## Pinear a la barra de tareas (Windows)
+Para instalarla como aplicación en Windows (ícono en la barra de tareas), Edge
+necesita que se sirva por `http://`: ejecutá `Substran-Studio-Server.bat` y usá
+"Instalar este sitio como una aplicación".
 
-Para que se vea como una app nativa con ícono morado:
+## Límites
 
-1. **Edge** → cargar `Substran-Studio.html`
-2. Menú (3 puntos) → Aplicaciones → **"Instalar este sitio como una aplicación"**
-3. ✅ Anclar a la barra de tareas
-4. Si la opción está grisada (Edge bloquea instalación de archivos `file://`),
-   usar el `Substran-Studio-Server.bat` incluido que sirve el HTML como
-   `http://localhost:8765`. Esto desbloquea la opción Install.
+- Los subtítulos de imagen (PGS, VobSub, DVB) necesitan OCR y no se convierten.
+- Si el video no trae subtítulos, no se transcribe el audio.
+- La app extrae de MKV y WebM. Para MP4 con subtítulos embebidos usá la skill con
+  `ffmpeg`, o cargá el archivo de subtítulos aparte.
+- La reproducción depende de los códecs del navegador: H.264 + AAC funciona en
+  todos; HEVC y AV1, según el navegador. La extracción no depende del códec.
+- La descarga en ASS con los estilos originales es sólo de la skill. La app
+  trabaja con texto plano y exporta SRT o WebVTT.
 
-## Limitaciones
+## Desarrollo
 
-- **MKV con subs en formato imagen (PGS, VobSub)** no se extraen. Sólo
-  S_TEXT/UTF8 (SRT) y S_TEXT/ASS son soportados.
-- **Archivos enormes (>2GB)** pueden agotar memoria del browser durante la
-  extracción. Para MKV de hasta ~1.5GB funciona bien en Chrome moderno.
-- **Codec del MKV** — el reproductor depende de qué codecs soporte tu
-  browser. H.264 + AAC funciona en todos. HEVC (H.265) sólo en algunos.
-  AV1 es soportado por Chrome/Edge modernos.
-- **Para usar Claude desde el navegador necesitás tener Claude.ai abierto
-  en otra pestaña**. La traducción es manual copy-paste — el HTML no
-  contiene API keys ni hace requests a Anthropic directamente.
+```bash
+python3 tests/test_substran.py                       # motor (ffmpeg opcional)
+python3 tests/make_fixture.py /tmp/fixture.mkv
+node tests/test_app_parser.mjs /tmp/fixture.mkv      # parser de la app
+```
 
-## Stack técnico
-
-- **HTML5 + vanilla JS** (sin frameworks, sin build step)
-- **Pure JS EBML/Matroska parser** para extracción de subs MKV
-- **`<video>` HTML5** con overlay custom para subtítulos
-- **`URL.createObjectURL`** para cargar archivos locales sin upload
-- **`localStorage`** para persistencia de glosario y preferencias
+Sin frameworks ni paso de build. El parser Matroska existe dos veces a propósito:
+en Python para la skill y en JavaScript dentro del HTML, que tiene que seguir
+siendo un único archivo. `tests/make_fixture.py` arma un MKV mínimo a mano para
+probar los dos contra los mismos casos.
 
 ## Licencia
 
@@ -103,5 +131,4 @@ MIT. Ver [LICENSE](./LICENSE).
 
 ## Autor
 
-[Demian Wolf](https://github.com/DemianWolf122) — armado en colaboración con
-Claude (Anthropic).
+[Demian Wolf](https://github.com/DemianWolf122), en colaboración con Claude (Anthropic).

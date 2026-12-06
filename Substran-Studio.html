@@ -1394,11 +1394,11 @@ button:focus-visible,
     <div class="header-actions">
       <label class="file-label">
         📹 Cargar video
-        <input type="file" id="video-file" accept="video/*,.mkv" />
+        <input type="file" id="video-file" accept="video/*,.mkv,.webm" />
       </label>
       <label class="file-label">
-        📄 Cargar .srt
-        <input type="file" id="srt-file" accept=".srt,.txt" />
+        📄 Cargar subtítulos
+        <input type="file" id="srt-file" accept=".srt,.ass,.ssa,.vtt,.txt" />
       </label>
       <button type="button" class="sb-btn secondary" id="btn-sample">⚙️ Ejemplo</button>
     </div>
@@ -1413,12 +1413,12 @@ button:focus-visible,
         <svg width="64" height="64" viewBox="0 0 24 24" fill="currentColor">
           <path d="M17 10.5V7c0-.6-.4-1-1-1H4c-.6 0-1 .4-1 1v10c0 .6.4 1 1 1h12c.6 0 1-.4 1-1v-3.5l4 4v-11l-4 4z"/>
         </svg>
-        <h3>Arrastrá tu video y tu .srt acá</h3>
-        <p>MP4, WebM, MKV (H.264+AAC). Para anime de SubsPlease / Crunchyroll funciona perfecto.</p>
+        <h3>Arrastrá tu video o tus subtítulos acá</h3>
+        <p>MKV y WebM: los subtítulos embebidos se extraen solos, sin límite de tamaño. También MP4, y archivos .srt, .ass y .vtt.</p>
         <p class="or">— o —</p>
         <label>
           📂 Elegir archivos
-          <input type="file" id="video-file-placeholder" accept="video/*,.mkv,.srt,.txt" multiple />
+          <input type="file" id="video-file-placeholder" accept="video/*,.mkv,.webm,.srt,.ass,.ssa,.vtt,.txt" multiple />
         </label>
       </div>
 
@@ -1493,6 +1493,10 @@ button:focus-visible,
       </div>
 
       <div class="panel active" id="panel-translate">
+        <div class="field" id="mkv-track-field" style="display:none">
+          <label for="mkv-track">Pista de subtítulos <span style="text-transform:none;color:var(--text-dim);font-weight:400">(del video)</span></label>
+          <select id="mkv-track"></select>
+        </div>
         <div class="field">
           <label for="src-lang">Idioma fuente</label>
           <select id="src-lang">
@@ -1536,7 +1540,7 @@ button:focus-visible,
           <button id="btn-translate" type="button" class="sb-btn large">🚀 Traducir</button>
         </div>
         <div class="sb-progress"><div class="sb-progress-bar" id="sb-progress-bar"></div></div>
-        <div class="status" id="sb-progress-status">Cargá un .srt para empezar.</div>
+        <div class="status" id="sb-progress-status">Cargá un video o un archivo de subtítulos para empezar.</div>
 
         <div class="mini-stats">
           <div class="mini-stat"><div class="mini-stat-val" id="ms-cues">—</div><div class="mini-stat-lbl">Cues</div></div>
@@ -1548,8 +1552,15 @@ button:focus-visible,
           <div class="current-sub-en">(sin video reproduciéndose)</div>
         </div>
 
-        <div class="actions" style="margin-top:12px">
-          <button type="button" class="sb-btn secondary" id="btn-download" disabled>💾 Descargar .srt</button>
+        <div class="field" style="margin-top:12px;margin-bottom:8px">
+          <label for="dl-format">Formato de descarga</label>
+          <select id="dl-format">
+            <option value="srt" selected>SubRip (.srt)</option>
+            <option value="vtt">WebVTT (.vtt)</option>
+          </select>
+        </div>
+        <div class="actions">
+          <button type="button" class="sb-btn secondary" id="btn-download" disabled>💾 Descargar</button>
           <button type="button" class="sb-btn secondary" id="btn-copy" disabled>📋 Copiar</button>
         </div>
 
@@ -1576,7 +1587,7 @@ button:focus-visible,
           Click = saltar el video ahí · Doble click = editar
         </div>
         <div class="cue-list" id="cue-list">
-          (cargá un .srt)
+          (cargá subtítulos)
         </div>
       </div>
 
@@ -1831,7 +1842,7 @@ function applyTranslation(translations, glossary, showName) {
 // ── Translation dispatcher ──
 async function translateNow() {
   if (isTranslating) return;
-  if (!srcCues.length) return sbStatus("Cargá un .srt primero.", "error");
+  if (!srcCues.length) return sbStatus("Cargá subtítulos primero.", "error");
 
   const src = $("src-lang").value;
   const tgt = $("tgt-lang").value;
@@ -1933,7 +1944,7 @@ function renderOverlay() {
     if (i >= 0) {
       const cue = srcCues[i];
       if (subTrackMode === "both") {
-        lines = [...stripStyling(cue.text).split("\n").map(l => `<span style="font-size:0.7em;opacity:0.7">${escapeHtml(l)}</span>`), ...lines];
+        lines = [...stripStyling(cue.text).split("\n").map(l => ({ html: `<span style="font-size:0.7em;opacity:0.7">${escapeHtml(l)}</span>` })), ...lines];
       } else {
         lines = stripStyling(cue.text).split("\n");
       }
@@ -1941,7 +1952,7 @@ function renderOverlay() {
   }
 
   if (lines.length) {
-    overlay.innerHTML = lines.map(l => `<div class="line">${l.includes('<span') ? l : escapeHtml(l)}</div>`).join("");
+    overlay.innerHTML = lines.map(l => `<div class="line">${typeof l === "string" ? escapeHtml(l) : l.html}</div>`).join("");
     overlay.classList.remove("hidden");
   } else {
     overlay.classList.add("hidden");
@@ -2080,7 +2091,7 @@ function renderCueList() {
   const list = $("cue-list");
   const cues = tgtCues.length ? tgtCues : srcCues;
   if (!cues.length) {
-    list.innerHTML = '<div style="color:var(--text-dim);font-size:12px;padding:14px;text-align:center">(cargá un .srt)</div>';
+    list.innerHTML = '<div style="color:var(--text-dim);font-size:12px;padding:14px;text-align:center">(cargá subtítulos)</div>';
     return;
   }
   const term = $("cue-search").value.toLowerCase().trim();
@@ -2149,387 +2160,491 @@ function loadVideoFile(file) {
       .replace(/\s*\([^)]+\)\s*/g, " ").replace(/\.[a-z0-9]{2,4}$/i, "").trim();
     if (guess) $("show-name").value = guess;
   }
-  // ── MKV: try to auto-extract embedded subtitle tracks ──
-  if (/\.mkv$/i.test(file.name)) {
+  // ── MKV / WebM: extraer automáticamente las pistas de subtítulos ──
+  mkvJob++;
+  mkvTracks = [];
+  $("mkv-track-field").style.display = "none";
+  if (MKV_FILE_RE.test(file.name)) {
     extractMkvSubtitles(file).catch(err => {
       console.warn("MKV subtitle extraction failed:", err);
-      sbStatus(`⚠️ No pude extraer subs del MKV: ${err.message}`, "warn");
+      sbProgress(0);
+      sbStatus(`⚠️ No pude extraer subs del video: ${err.message}`, "warn");
     });
   }
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// MKV / Matroska EBML parser — extracts embedded subtitle tracks as SRT
+// Matroska / WebM subtitle extractor + ASS / WebVTT readers (pure JS)
 // ═══════════════════════════════════════════════════════════════════════
-// Pure JS implementation. Handles S_TEXT/UTF8 (SRT) and S_TEXT/ASS (ASS).
-// Skips S_HDMV/PGS and S_VOBSUB (image-based, not supported).
-// Tested with SubsPlease/Crunchyroll anime releases (typical ASS subs).
-
-const EBML_IDS = {
-  EBML: 0x1A45DFA3, Segment: 0x18538067,
-  SeekHead: 0x114D9B74, Info: 0x1549A966, Tracks: 0x1654AE6B, Cluster: 0x1F43B675,
-  TimecodeScale: 0x2AD7B1, Duration: 0x4489,
-  TrackEntry: 0xAE, TrackNumber: 0xD7, TrackType: 0x83, CodecID: 0x86,
-  Language: 0x22B59C, Name: 0x536E, CodecPrivate: 0x63A2,
-  ClusterTimecode: 0xE7, SimpleBlock: 0xA3, BlockGroup: 0xA0,
-  Block: 0xA1, BlockDuration: 0x9B,
+// Lee el archivo por ventanas (Blob.slice), nunca entero en memoria: el
+// tamaño del video no es un límite. Extrae TODAS las pistas de texto en una
+// sola pasada: SRT (S_TEXT/UTF8), ASS/SSA y WebVTT, incluidas las pistas
+// comprimidas con zlib y los clusters de tamaño desconocido.
+// Las pistas de imagen (PGS, VobSub) se listan pero no se pueden extraer.
+// <mkv-core>
+const MKV = {
+  EBML: 0x1A45DFA3, Segment: 0x18538067, Info: 0x1549A966, Tracks: 0x1654AE6B,
+  Cluster: 0x1F43B675, TimestampScale: 0x2AD7B1, TrackEntry: 0xAE,
+  TrackNumber: 0xD7, TrackType: 0x83, CodecID: 0x86, Language: 0x22B59C,
+  LanguageBCP47: 0x22B59D, Name: 0x536E, CodecPrivate: 0x63A2,
+  FlagDefault: 0x88, FlagForced: 0x55AA, ContentEncodings: 0x6D80,
+  ContentEncoding: 0x6240, ContentCompression: 0x5034, ContentCompAlgo: 0x4254,
+  ContentCompSettings: 0x4255, ClusterTimestamp: 0xE7, SimpleBlock: 0xA3,
+  BlockGroup: 0xA0, Block: 0xA1, BlockDuration: 0x9B,
 };
+const MKV_LEVEL1 = new Set([MKV.Info, MKV.Tracks, MKV.Cluster, 0x114D9B74,
+  0x1C53BB6B, 0x1254C367, 0x1941A469, 0x1043A770]);
+const MKV_TEXT_CODECS = {
+  "S_TEXT/UTF8": "srt", "S_TEXT/ASCII": "srt", "S_TEXT/ASS": "ass",
+  "S_TEXT/SSA": "ass", "S_ASS": "ass", "S_SSA": "ass", "S_TEXT/WEBVTT": "vtt",
+  "D_WEBVTT/SUBTITLES": "vtt", "D_WEBVTT/CAPTIONS": "vtt",
+};
+const MKV_UNKNOWN = -1;
+const MKV_LANG2 = { eng: "en", jpn: "ja", kor: "ko", chi: "zh", zho: "zh", fre: "fr",
+  fra: "fr", ger: "de", deu: "de", por: "pt", ita: "it", spa: "es", rus: "ru" };
+function mkvLang2(code) {
+  const base = (code || "").toLowerCase().split(/[-_]/)[0];
+  return MKV_LANG2[base] || base.slice(0, 2);
+}
 
-// Read a variable-length integer (VINT) — value strips the leading length-marker bit
-function readVInt(view, offset) {
-  if (offset >= view.byteLength) return null;
-  const first = view.getUint8(offset);
-  if (first === 0) return null;
-  let mask = 0x80, length = 1;
-  while (!(first & mask)) {
-    mask >>= 1; length++;
-    if (length > 8) return null;
+class BlobReader {
+  constructor(blob, windowSize = 4 * 1024 * 1024) {
+    this.blob = blob; this.size = blob.size; this.win = windowSize;
+    this.start = 0; this.buf = new Uint8Array(0);
   }
-  if (offset + length > view.byteLength) return null;
-  let value = first & (mask - 1);
-  for (let i = 1; i < length; i++) value = value * 256 + view.getUint8(offset + i);
-  return { value, length };
-}
-
-// Read element ID — keeps the length-marker bit (it's part of the canonical ID value)
-function readId(view, offset) {
-  if (offset >= view.byteLength) return null;
-  const first = view.getUint8(offset);
-  if (first === 0) return null;
-  let mask = 0x80, length = 1;
-  while (!(first & mask)) {
-    mask >>= 1; length++;
-    if (length > 4) return null;
+  has(pos, n) { return pos >= this.start && pos + n <= this.start + this.buf.length; }
+  async need(pos, n) {
+    n = Math.min(n, this.size - pos);
+    if (n <= 0 || this.has(pos, n)) return;
+    const end = Math.min(this.size, pos + Math.max(this.win, n));
+    this.buf = new Uint8Array(await this.blob.slice(pos, end).arrayBuffer());
+    this.start = pos;
   }
-  if (offset + length > view.byteLength) return null;
-  let value = first;
-  for (let i = 1; i < length; i++) value = value * 256 + view.getUint8(offset + i);
-  return { value, length };
+  u8(pos) { return this.buf[pos - this.start]; }
+  async bytes(pos, n) {
+    await this.need(pos, n);
+    const o = pos - this.start;
+    return this.buf.slice(o, o + Math.min(n, this.size - pos));
+  }
 }
 
-function readElement(view, offset) {
-  const id = readId(view, offset);
-  if (!id) return null;
-  const size = readVInt(view, offset + id.length);
-  if (!size) return null;
-  return {
-    id: id.value, idSize: id.length,
-    dataSize: size.value, sizeLen: size.length,
-    dataOffset: offset + id.length + size.length,
-    totalSize: id.length + size.length + size.value,
-  };
+// Element header at pos → { id, size (MKV_UNKNOWN si no se conoce), off } | null
+async function mkvHeader(r, pos) {
+  if (pos >= r.size) return null;
+  await r.need(pos, 12);
+  const b0 = r.u8(pos);
+  if (!b0) return null;
+  let idLen = 1;
+  while (idLen <= 4 && !(b0 & (0x80 >> (idLen - 1)))) idLen++;
+  if (idLen > 4 || pos + idLen >= r.size) return null;
+  let id = 0;
+  for (let i = 0; i < idLen; i++) id = id * 256 + r.u8(pos + i);
+  const s0 = r.u8(pos + idLen);
+  if (!s0) return null;
+  let sLen = 1;
+  while (!(s0 & (0x80 >> (sLen - 1)))) sLen++;
+  if (pos + idLen + sLen > r.size) return null;
+  const lowMask = (0x80 >> (sLen - 1)) - 1;
+  let size = s0 & lowMask, allOnes = size === lowMask;
+  for (let i = 1; i < sLen; i++) {
+    const b = r.u8(pos + idLen + i);
+    size = size * 256 + b;
+    if (b !== 0xFF) allOnes = false;
+  }
+  return { id, size: allOnes ? MKV_UNKNOWN : size, off: pos + idLen + sLen };
 }
 
-function readUint(view, offset, length) {
+async function* mkvChildren(r, start, size, stopIds) {
+  const end = size === MKV_UNKNOWN ? r.size : Math.min(r.size, start + size);
+  let pos = start;
+  while (pos < end) {
+    const h = await mkvHeader(r, pos);
+    if (!h) return;
+    if (size === MKV_UNKNOWN && stopIds && stopIds.has(h.id)) return;
+    yield h;
+    if (h.size === MKV_UNKNOWN) return;
+    pos = h.off + h.size;
+  }
+}
+
+async function mkvUint(r, h) {
+  const b = await r.bytes(h.off, h.size);
   let v = 0;
-  for (let i = 0; i < length; i++) v = v * 256 + view.getUint8(offset + i);
+  for (const x of b) v = v * 256 + x;
   return v;
 }
-function readSint16(view, offset) {
-  const v = view.getInt16(offset, false); // big-endian
-  return v;
-}
-function readString(view, offset, length) {
-  let s = "";
-  for (let i = 0; i < length; i++) s += String.fromCharCode(view.getUint8(offset + i));
-  return s.replace(/\0+$/, "");
-}
-function readUtf8(view, offset, length) {
-  const dec = new TextDecoder("utf-8");
-  return dec.decode(new Uint8Array(view.buffer, view.byteOffset + offset, length));
+async function mkvString(r, h, enc) {
+  const b = await r.bytes(h.off, h.size);
+  return new TextDecoder(enc || "utf-8").decode(b).replace(/\0+$/, "");
 }
 
-// Walk children of a master element, dispatching by ID. Stops at end of dataSize.
-function walkChildren(view, parentOffset, parentSize, handler) {
-  const end = parentOffset + parentSize;
-  let p = parentOffset;
-  while (p < end) {
-    const el = readElement(view, p);
-    if (!el) break;
-    if (handler(el) === false) break;
-    p = el.dataOffset + el.dataSize;
-  }
-}
-
-// Parse TrackEntry → returns track metadata
-function parseTrackEntry(view, dataOffset, dataSize) {
-  const t = { number: null, type: null, codec: null, language: null, name: null };
-  walkChildren(view, dataOffset, dataSize, (el) => {
-    switch (el.id) {
-      case EBML_IDS.TrackNumber: t.number = readUint(view, el.dataOffset, el.dataSize); break;
-      case EBML_IDS.TrackType:   t.type   = readUint(view, el.dataOffset, el.dataSize); break;
-      case EBML_IDS.CodecID:     t.codec  = readString(view, el.dataOffset, el.dataSize); break;
-      case EBML_IDS.Language:    t.language = readString(view, el.dataOffset, el.dataSize); break;
-      case EBML_IDS.Name:        t.name   = readUtf8(view, el.dataOffset, el.dataSize); break;
+async function mkvTrackEntry(r, entry) {
+  const t = { number: 0, type: 0, codec: "", language: "", name: "",
+              isDefault: true, forced: false, priv: null, comp: null };
+  for await (const c of mkvChildren(r, entry.off, entry.size)) {
+    if (c.id === MKV.TrackNumber) t.number = await mkvUint(r, c);
+    else if (c.id === MKV.TrackType) t.type = await mkvUint(r, c);
+    else if (c.id === MKV.CodecID) t.codec = await mkvString(r, c, "ascii");
+    else if (c.id === MKV.Language && !t.language) t.language = await mkvString(r, c, "ascii");
+    else if (c.id === MKV.LanguageBCP47) t.language = await mkvString(r, c, "ascii");
+    else if (c.id === MKV.Name) t.name = await mkvString(r, c);
+    else if (c.id === MKV.FlagDefault) t.isDefault = !!(await mkvUint(r, c));
+    else if (c.id === MKV.FlagForced) t.forced = !!(await mkvUint(r, c));
+    else if (c.id === MKV.CodecPrivate) t.priv = await r.bytes(c.off, c.size);
+    else if (c.id === MKV.ContentEncodings) {
+      for await (const e of mkvChildren(r, c.off, c.size)) {
+        if (e.id !== MKV.ContentEncoding) continue;
+        for await (const k of mkvChildren(r, e.off, e.size)) {
+          if (k.id !== MKV.ContentCompression) continue;
+          const comp = { algo: 0, settings: new Uint8Array(0) };
+          for await (const s of mkvChildren(r, k.off, k.size)) {
+            if (s.id === MKV.ContentCompAlgo) comp.algo = await mkvUint(r, s);
+            else if (s.id === MKV.ContentCompSettings) comp.settings = await r.bytes(s.off, s.size);
+          }
+          t.comp = comp;
+        }
+      }
     }
-  });
+  }
+  if (!t.language) t.language = "eng"; // default de Matroska si falta el elemento
   return t;
 }
 
-// Strip ASS markup → plain text suitable for SRT
+async function mkvInflate(u8) {
+  const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function mkvDecodePayload(track, data) {
+  if (track.comp) {
+    if (track.comp.algo === 0) data = await mkvInflate(data);
+    else if (track.comp.algo === 3) {
+      const joined = new Uint8Array(track.comp.settings.length + data.length);
+      joined.set(track.comp.settings, 0); joined.set(data, track.comp.settings.length);
+      data = joined;
+    } else throw new Error("compresión de pista no soportada");
+  }
+  return new TextDecoder("utf-8").decode(data);
+}
+
+// ASS → texto plano para el overlay. Devuelve "" para dibujos vectoriales.
 function stripAssMarkup(text) {
+  if (/\{[^}]*\\p[1-9]/.test(text)) return "";
   return text
-    .replace(/\{[^}]*\}/g, "")    // override codes {...}
-    .replace(/\\N/g, "\n")        // hard newline
-    .replace(/\\n/g, "\n")        // soft newline (in non-wordwrap mode)
-    .replace(/\\h/g, " ")         // non-breaking space
-    .trim();
+    .replace(/\{[^}]*\}/g, "")
+    .replace(/\\N/g, "\n").replace(/\\n/g, " ").replace(/\\h/g, " ")
+    .split("\n").map(l => l.trim()).filter(Boolean).join("\n");
 }
-
-// For S_TEXT/ASS blocks: payload is "ReadOrder,Layer,Style,Actor,MarginL,MarginR,MarginV,Effect,Text"
-// We extract just the Text portion (everything after the 8th comma).
-function extractAssText(payload) {
-  // Find 8th comma — that's where Text starts
-  let commaCount = 0;
-  for (let i = 0; i < payload.length; i++) {
-    if (payload[i] === ",") {
-      commaCount++;
-      if (commaCount === 8) return stripAssMarkup(payload.substring(i + 1));
+function assTimeToSec(t) {
+  const m = /(\d+):(\d+):(\d+)[.:](\d+)/.exec(t || "");
+  if (!m) return 0;
+  return (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) + parseFloat("0." + m[4]);
+}
+// Ordena, descarta vacíos y une capas duplicadas (mismo inicio + mismo texto).
+function tidyCues(cues) {
+  const seen = new Set(), out = [];
+  cues.sort((a, b) => a.start - b.start);
+  for (const c of cues) {
+    if (!c.text) continue;
+    const key = c.start.toFixed(2) + "|" + c.text;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(c);
+  }
+  return out;
+}
+function assToCues(text) {
+  const cues = [];
+  let section = "", fmt = ["Layer","Start","End","Style","Name","MarginL","MarginR","MarginV","Effect","Text"];
+  for (const raw of text.replace(/^﻿/, "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (/^\[.*\]$/.test(line)) { section = line.toLowerCase(); continue; }
+    if (section !== "[events]") continue;
+    if (/^format:/i.test(line)) { fmt = line.slice(line.indexOf(":") + 1).split(",").map(s => s.trim()); continue; }
+    if (!line.startsWith("Dialogue:")) continue;
+    const body = line.slice(line.indexOf(":") + 1).replace(/^\s+/, "");
+    const parts = [];
+    let rest = body;
+    for (let i = 0; i < fmt.length - 1; i++) {
+      const k = rest.indexOf(",");
+      if (k < 0) break;
+      parts.push(rest.slice(0, k)); rest = rest.slice(k + 1);
     }
+    if (parts.length !== fmt.length - 1) continue;
+    const start = assTimeToSec(parts[fmt.indexOf("Start")]);
+    const end = assTimeToSec(parts[fmt.indexOf("End")]);
+    cues.push({ start, end, text: stripAssMarkup(rest) });
   }
-  // Fallback: return whole thing if format unexpected
-  return stripAssMarkup(payload);
+  return tidyCues(cues);
+}
+function vttToCues(text) {
+  const cues = [];
+  const re = /(?:(\d+):)?(\d+):(\d+)\.(\d{1,3})\s*-->\s*(?:(\d+):)?(\d+):(\d+)\.(\d{1,3})/;
+  for (const block of text.replace(/^﻿/, "").trim().split(/\r?\n[ \t]*\r?\n/)) {
+    const lines = block.split(/\r?\n/);
+    if (/^(WEBVTT|NOTE|STYLE|REGION)/.test(lines[0].trim())) continue;
+    const ti = lines.findIndex(l => l.includes("-->"));
+    if (ti < 0) continue;
+    const m = re.exec(lines[ti]);
+    if (!m) continue;
+    const sec = (h, mi, s, ms) => (+(h || 0)) * 3600 + (+mi) * 60 + (+s) + (+ms.padEnd(3, "0")) / 1000;
+    const body = lines.slice(ti + 1).join("\n").replace(/<(?!\/?[ibu]>)[^>]+>/g, "").trim();
+    if (body) cues.push({ start: sec(m[1], m[2], m[3], m[4]), end: sec(m[5], m[6], m[7], m[8]), text: body });
+  }
+  return cues;
 }
 
-// Format seconds → SRT timestamp HH:MM:SS,mmm
-function srtTs(seconds) {
-  if (seconds < 0) seconds = 0;
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = Math.floor(seconds % 60);
-  const ms = Math.floor((seconds - Math.floor(seconds)) * 1000);
-  return `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")},${String(ms).padStart(3,"0")}`;
-}
+// MAIN — devuelve { tracks: [{ number, codec, format, language, name,
+//   isDefault, forced, isText, cues: [{start, end, text}] }] }
+async function mkvExtractAll(blob, onProgress, windowSize) {
+  const r = new BlobReader(blob, windowSize);
+  const ebml = await mkvHeader(r, 0);
+  if (!ebml || ebml.id !== MKV.EBML) throw new Error("No es un archivo Matroska/WebM válido");
+  const seg = await mkvHeader(r, ebml.off + ebml.size);
+  if (!seg || seg.id !== MKV.Segment) throw new Error("No encontré el Segment del MKV");
+  const segEnd = seg.size === MKV_UNKNOWN ? r.size : Math.min(r.size, seg.off + seg.size);
 
-// MAIN — extract subs from an MKV file blob
-async function extractMkvSubtitles(file) {
-  const t0 = performance.now();
-  sbStatus("📦 MKV detectado — leyendo container...", "warn");
-  sbProgress(5);
+  let scale = 1000000;
+  const subs = [];
+  const byNumber = new Map();
+  let pos = seg.off, clusters = 0;
 
-  // Load whole file into ArrayBuffer (Chrome handles 2-4GB fine)
-  const buf = await file.arrayBuffer();
-  const view = new DataView(buf);
-  sbStatus(`📦 ${(file.size/1024/1024).toFixed(0)} MB cargados, parseando EBML...`, "warn");
-  sbProgress(15);
+  const handleBlock = async (off, size, duration, clusterTs) => {
+    await r.need(off, Math.min(size, 12));
+    const first = r.u8(off);
+    if (!first) return;
+    let vLen = 1;
+    while (vLen <= 8 && !(first & (0x80 >> (vLen - 1)))) vLen++;
+    let number = first & ((0x80 >> (vLen - 1)) - 1);
+    for (let i = 1; i < vLen; i++) number = number * 256 + r.u8(off + i);
+    const track = byNumber.get(number);
+    if (!track) return;
+    const hi = r.u8(off + vLen), lo = r.u8(off + vLen + 1);
+    let rel = hi * 256 + lo;
+    if (rel >= 0x8000) rel -= 0x10000;
+    const payloadLen = size - vLen - 3;
+    if (payloadLen <= 0 || payloadLen > 1024 * 1024) return;
+    const data = await r.bytes(off + vLen + 3, payloadLen);
+    track.blocks.push({ tick: clusterTs + rel, duration, data });
+  };
 
-  // Parse top-level: EBML header + Segment
-  let pos = 0;
-  const ebmlHdr = readElement(view, pos);
-  if (!ebmlHdr || ebmlHdr.id !== EBML_IDS.EBML) {
-    throw new Error("No es un archivo Matroska/MKV válido");
-  }
-  pos = ebmlHdr.dataOffset + ebmlHdr.dataSize;
-
-  const segment = readElement(view, pos);
-  if (!segment || segment.id !== EBML_IDS.Segment) {
-    throw new Error("Segment element no encontrado");
-  }
-  const segStart = segment.dataOffset;
-  const segEnd = segment.dataOffset + segment.dataSize;
-
-  // Walk Segment children to find Tracks + Info
-  let subTracks = [];
-  let timecodeScale = 1_000_000; // default: 1ms per tick
-
-  let cur = segStart;
-  while (cur < segEnd) {
-    const el = readElement(view, cur);
+  while (pos < segEnd) {
+    const el = await mkvHeader(r, pos);
     if (!el) break;
-    if (el.id === EBML_IDS.Info) {
-      walkChildren(view, el.dataOffset, el.dataSize, (child) => {
-        if (child.id === EBML_IDS.TimecodeScale) {
-          timecodeScale = readUint(view, child.dataOffset, child.dataSize);
-        }
-      });
-    } else if (el.id === EBML_IDS.Tracks) {
-      // Parse all TrackEntry children
-      walkChildren(view, el.dataOffset, el.dataSize, (child) => {
-        if (child.id === EBML_IDS.TrackEntry) {
-          const t = parseTrackEntry(view, child.dataOffset, child.dataSize);
-          if (t.type === 17) subTracks.push(t); // TrackType 17 = subtitle
-        }
-      });
-    } else if (el.id === EBML_IDS.Cluster) {
-      // First Cluster found — Tracks should already have been seen
-      break;
-    }
-    cur = el.dataOffset + el.dataSize;
-  }
-
-  if (!subTracks.length) {
-    sbStatus("ℹ️ El MKV no tiene tracks de subtítulos embebidos.", "warn");
-    sbProgress(0);
-    return;
-  }
-
-  // Filter to supported codecs (text-based only)
-  const supported = subTracks.filter(t => /^S_TEXT\/(UTF8|ASS|SSA)$/i.test(t.codec || ""));
-  if (!supported.length) {
-    sbStatus(`⚠️ Subs encontrados pero todos en formato no soportado (${subTracks.map(t=>t.codec).join(", ")}). Sólo S_TEXT/UTF8 y S_TEXT/ASS.`, "warn");
-    sbProgress(0);
-    return;
-  }
-
-  // Pick first English-language track, else first track
-  let pick = supported.find(t => /^en/i.test(t.language || "")) || supported[0];
-  sbStatus(`📦 Track #${pick.number} (${pick.codec}, lang=${pick.language||"?"}) — escaneando clusters...`, "warn");
-  sbProgress(25);
-
-  // ── Scan all Clusters and extract subtitle blocks ──
-  const subBlocks = []; // [{startSec, endSec, text}]
-  cur = segStart;
-  const fileEnd = Math.min(segEnd, view.byteLength);
-  let scanned = 0;
-
-  while (cur < fileEnd) {
-    const el = readElement(view, cur);
-    if (!el) break;
-    if (el.id === EBML_IDS.Cluster) {
-      // Process this Cluster
-      let clusterTime = 0;
-      let inner = el.dataOffset;
-      const clusterEnd = el.dataOffset + el.dataSize;
-      while (inner < clusterEnd) {
-        const child = readElement(view, inner);
-        if (!child) break;
-        if (child.id === EBML_IDS.ClusterTimecode) {
-          clusterTime = readUint(view, child.dataOffset, child.dataSize);
-        } else if (child.id === EBML_IDS.SimpleBlock) {
-          // SimpleBlock: VINT track_number, int16 timecode, byte flags, then frame data
-          const trackVInt = readVInt(view, child.dataOffset);
-          if (trackVInt && trackVInt.value === pick.number) {
-            const blockTime = readSint16(view, child.dataOffset + trackVInt.length);
-            // For SimpleBlock there's no BlockDuration → we'll need to compute later
-            const payloadOffset = child.dataOffset + trackVInt.length + 3; // +int16 +flags
-            const payloadLen = child.dataSize - (trackVInt.length + 3);
-            if (payloadLen > 0 && payloadLen < 10000) {
-              const text = readUtf8(view, payloadOffset, payloadLen);
-              const startTick = clusterTime + blockTime;
-              subBlocks.push({
-                startTick, durationTick: null,
-                rawText: text,
-              });
-            }
-          }
-        } else if (child.id === EBML_IDS.BlockGroup) {
-          // BlockGroup: contains Block + optional BlockDuration
-          let bgInner = child.dataOffset;
-          const bgEnd = child.dataOffset + child.dataSize;
-          let blockTime = 0, blockTrack = 0, blockPayload = null, blockPayloadLen = 0;
-          let duration = null;
-          while (bgInner < bgEnd) {
-            const bg = readElement(view, bgInner);
-            if (!bg) break;
-            if (bg.id === EBML_IDS.Block) {
-              const trackVInt = readVInt(view, bg.dataOffset);
-              if (trackVInt) {
-                blockTrack = trackVInt.value;
-                if (blockTrack === pick.number) {
-                  blockTime = readSint16(view, bg.dataOffset + trackVInt.length);
-                  blockPayload = bg.dataOffset + trackVInt.length + 3;
-                  blockPayloadLen = bg.dataSize - (trackVInt.length + 3);
-                }
-              }
-            } else if (bg.id === EBML_IDS.BlockDuration) {
-              duration = readUint(view, bg.dataOffset, bg.dataSize);
-            }
-            bgInner = bg.dataOffset + bg.dataSize;
-          }
-          if (blockTrack === pick.number && blockPayload != null && blockPayloadLen > 0 && blockPayloadLen < 10000) {
-            const text = readUtf8(view, blockPayload, blockPayloadLen);
-            subBlocks.push({
-              startTick: clusterTime + blockTime,
-              durationTick: duration,
-              rawText: text,
-            });
-          }
-        }
-        inner = child.dataOffset + child.dataSize;
+    if (el.id === MKV.Info) {
+      for await (const c of mkvChildren(r, el.off, el.size)) {
+        if (c.id === MKV.TimestampScale) scale = await mkvUint(r, c);
       }
+    } else if (el.id === MKV.Tracks) {
+      for await (const c of mkvChildren(r, el.off, el.size)) {
+        if (c.id !== MKV.TrackEntry) continue;
+        const t = await mkvTrackEntry(r, c);
+        if (t.type !== 17) continue;
+        t.format = MKV_TEXT_CODECS[t.codec] || null;
+        t.isText = !!t.format;
+        t.blocks = []; t.cues = [];
+        subs.push(t);
+        if (t.isText) byNumber.set(t.number, t);
+      }
+    } else if (el.id === MKV.Cluster) {
+      if (!byNumber.size && subs.length) break;   // sólo pistas de imagen
+      let clusterTs = 0, inner = el.off;
+      const innerEnd = el.size === MKV_UNKNOWN ? segEnd : Math.min(segEnd, el.off + el.size);
+      while (inner < innerEnd) {
+        const c = await mkvHeader(r, inner);
+        if (!c) { inner = innerEnd; break; }
+        if (el.size === MKV_UNKNOWN && MKV_LEVEL1.has(c.id)) break;
+        if (c.size === MKV_UNKNOWN) { inner = innerEnd; break; }
+        if (c.id === MKV.ClusterTimestamp) clusterTs = await mkvUint(r, c);
+        else if (c.id === MKV.SimpleBlock) await handleBlock(c.off, c.size, null, clusterTs);
+        else if (c.id === MKV.BlockGroup) {
+          let block = null, duration = null;
+          for await (const g of mkvChildren(r, c.off, c.size)) {
+            if (g.id === MKV.Block) block = g;
+            else if (g.id === MKV.BlockDuration) duration = await mkvUint(r, g);
+          }
+          if (block) await handleBlock(block.off, block.size, duration, clusterTs);
+        }
+        inner = c.off + c.size;
+      }
+      clusters++;
+      if (onProgress && clusters % 50 === 0) {
+        onProgress((inner - seg.off) / Math.max(1, segEnd - seg.off));
+        await new Promise(res => setTimeout(res, 0));   // dejar respirar a la UI
+      }
+      pos = inner;
+      continue;
     }
-    cur = el.dataOffset + el.dataSize;
-    // Progress update every ~50MB
-    scanned++;
-    if (scanned % 200 === 0) {
-      const pct = 25 + Math.round(70 * (cur - segStart) / (segEnd - segStart));
-      sbProgress(pct);
-      sbStatus(`📦 Escaneando clusters... ${Math.round(100*(cur-segStart)/(segEnd-segStart))}%`, "warn");
-      // Yield to UI
-      await new Promise(r => setTimeout(r, 0));
-    }
+    if (el.size === MKV_UNKNOWN) break;
+    pos = el.off + el.size;
   }
 
-  if (!subBlocks.length) {
-    throw new Error("Track de subtítulos encontrado pero sin bloques de datos");
-  }
-
-  // Sort blocks by start time
-  subBlocks.sort((a, b) => a.startTick - b.startTick);
-
-  // Build SRT — convert ticks to seconds via timecodeScale (ns/tick)
-  // Default scale: 1,000,000 ns/tick = 1ms per tick
-  const isAss = /^S_TEXT\/(ASS|SSA)$/i.test(pick.codec);
-  const srtCuesArr = [];
-  for (let i = 0; i < subBlocks.length; i++) {
-    const b = subBlocks[i];
-    const startSec = (b.startTick * timecodeScale) / 1_000_000_000;
-    let endSec;
-    if (b.durationTick != null) {
-      endSec = startSec + (b.durationTick * timecodeScale) / 1_000_000_000;
-    } else if (i + 1 < subBlocks.length) {
-      // SimpleBlock without duration → end at next block's start (or default 5s)
-      const nextSec = (subBlocks[i+1].startTick * timecodeScale) / 1_000_000_000;
-      endSec = Math.min(startSec + 5, nextSec - 0.1);
-    } else {
-      endSec = startSec + 5;
+  const toSec = (tick) => (tick * scale) / 1e9;
+  for (const t of subs) {
+    if (!t.isText) continue;
+    t.blocks.sort((a, b) => a.tick - b.tick);
+    const cues = [];
+    for (let i = 0; i < t.blocks.length; i++) {
+      const b = t.blocks[i];
+      const start = toSec(b.tick);
+      let end;
+      if (b.duration != null) end = toSec(b.tick + b.duration);
+      else if (i + 1 < t.blocks.length) end = Math.max(start + 0.3, Math.min(start + 5, toSec(t.blocks[i + 1].tick) - 0.04));
+      else end = start + 5;
+      let text = (await mkvDecodePayload(t, b.data)).replace(/\r\n/g, "\n").replace(/\0+$/, "");
+      if (t.format === "ass") {
+        let k = -1;
+        for (let n = 0; n < 8 && (k = text.indexOf(",", k + 1)) >= 0; n++);
+        text = stripAssMarkup(k >= 0 ? text.slice(k + 1) : text);
+      } else if (t.codec.startsWith("D_WEBVTT")) {
+        const parts = text.split("\n");
+        text = parts.length >= 3 ? parts.slice(2).join("\n") : text;
+      }
+      if (t.format === "vtt") text = text.replace(/<(?!\/?[ibu]>)[^>]+>/g, "");
+      text = text.trim();
+      if (text) cues.push({ start, end, text });
     }
-    let text = isAss ? extractAssText(b.rawText) : b.rawText.trim();
-    if (text) srtCuesArr.push({ start: startSec, end: endSec, text });
+    t.cues = tidyCues(cues);
+    delete t.blocks;
   }
+  if (onProgress) onProgress(1);
+  return { tracks: subs };
+}
 
-  // Build SRT string
-  const srtText = srtCuesArr.map((c, i) =>
-    `${i+1}\n${srtTs(c.start)} --> ${srtTs(c.end)}\n${c.text}\n`
-  ).join("\n");
+// Elige la pista por defecto: diálogo completo antes que "Signs & Songs" o forzadas.
+function mkvPickTrack(tracks, preferLang) {
+  const usable = tracks.filter(t => t.cues.length);
+  if (!usable.length) return null;
+  const score = (t) => {
+    const name = (t.name || "").toLowerCase();
+    const partial = t.forced || /sign|song|forced|karaoke/.test(name);
+    const langMiss = preferLang && mkvLang2(t.language) !== preferLang ? 1 : 0;
+    return (partial ? 100 : 0) + langMiss * 10 + (t.isDefault ? 0 : 1);
+  };
+  return usable.slice().sort((a, b) => score(a) - score(b))[0];
+}
+// </mkv-core>
 
-  // Inject into UI
-  $("srt-input").value = srtText;
-  srcCues = parseSrt(srtText);
+const SRC_LANG_OPTIONS = new Set(["en", "ja", "ko", "zh", "fr", "de", "pt", "it"]);
+let mkvTracks = [];
+let mkvJob = 0;
+
+function setSourceCues(cues, statusText) {
+  srcCues = cues.map(c => ({ start: c.start, end: c.end, text: c.text }));
+  tgtCues = [];
+  $("srt-input").value = dumpSrt(srcCues);
+  $("srt-output").value = "";
+  $("btn-download").disabled = true;
+  $("btn-copy").disabled = true;
   $("ms-cues").textContent = srcCues.length;
   renderCueList();
-
-  const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
-  sbProgress(100);
-  sbStatus(`✓ Extraídas ${srcCues.length} cues del MKV (track ${pick.codec}, lang=${pick.language||"?"}, ${elapsed}s)`, "ok");
-
-  // Auto-pick source language based on track language
-  if (pick.language === "eng" || pick.language === "en") $("src-lang").value = "en";
-  else if (pick.language === "jpn" || pick.language === "ja") $("src-lang").value = "ja";
+  if (statusText) sbStatus(statusText, "ok");
 }
+
+function trackLabel(t, i) {
+  const kind = t.isText ? (t.format || "").toUpperCase() : "imagen";
+  const bits = [`#${i + 1}`, t.language || "und"];
+  if (t.name) bits.push(t.name);
+  bits.push(kind);
+  bits.push(t.isText ? `${t.cues.length} líneas` : "no extraíble");
+  return bits.join(" · ");
+}
+
+function selectMkvTrack(i) {
+  const t = mkvTracks[i];
+  if (!t || !t.cues.length) return;
+  $("mkv-track").value = String(i);
+  const sel = mkvLang2(t.language);
+  $("src-lang").value = SRC_LANG_OPTIONS.has(sel) ? sel : "auto";
+  setSourceCues(t.cues, `✓ Pista ${i + 1} (${t.language || "und"}, ${(t.format || "").toUpperCase()}): ${t.cues.length} líneas`);
+}
+
+async function extractMkvSubtitles(file) {
+  const job = ++mkvJob;
+  const t0 = performance.now();
+  mkvTracks = [];
+  $("mkv-track-field").style.display = "none";
+  sbStatus("📦 Leyendo el contenedor del video…", "warn");
+  sbProgress(5);
+  const result = await mkvExtractAll(file, (frac) => {
+    if (job !== mkvJob) return;
+    sbProgress(5 + 90 * frac);
+    sbStatus(`📦 Buscando subtítulos… ${Math.round(frac * 100)}%`, "warn");
+  });
+  if (job !== mkvJob) return;   // se cargó otro video mientras tanto
+  mkvTracks = result.tracks;
+  sbProgress(0);
+  if (!mkvTracks.length) return sbStatus("ℹ️ El video no trae subtítulos embebidos. Cargá un archivo de subtítulos.", "warn");
+  const pick = mkvPickTrack(mkvTracks, "en");
+  const select = $("mkv-track");
+  select.innerHTML = "";
+  mkvTracks.forEach((t, i) => {
+    const opt = document.createElement("option");
+    opt.value = String(i);
+    opt.textContent = trackLabel(t, i);
+    opt.disabled = !t.cues.length;
+    select.appendChild(opt);
+  });
+  $("mkv-track-field").style.display = "";
+  if (!pick) {
+    const codecs = mkvTracks.map(t => t.codec).join(", ");
+    return sbStatus(`⚠️ Las pistas de subtítulos son de imagen (${codecs}) y no se pueden pasar a texto. Cargá un .srt o .ass externo.`, "warn");
+  }
+  selectMkvTrack(mkvTracks.indexOf(pick));
+  const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
+  const n = mkvTracks.filter(t => t.cues.length).length;
+  sbProgress(100);
+  sbStatus(`✓ ${n} pista${n === 1 ? "" : "s"} de texto extraída${n === 1 ? "" : "s"} en ${elapsed}s · usando la #${mkvTracks.indexOf(pick) + 1} (${srcCues.length} líneas)`, "ok");
+}
+
+function dumpVtt(cues) {
+  return "WEBVTT\n\n" + cues.map(c =>
+    `${fmtTs(c.start).replace(",", ".")} --> ${fmtTs(c.end).replace(",", ".")}\n${c.text}\n`).join("\n");
+}
+
 async function loadSrtFile(file) {
   if (!file) return;
-  const text = await file.text();
-  $("srt-input").value = text;
-  srcCues = parseSrt(text);
-  $("ms-cues").textContent = srcCues.length;
+  const buf = new Uint8Array(await file.arrayBuffer());
+  let text;
+  if ((buf[0] === 0xFF && buf[1] === 0xFE) || (buf[0] === 0xFE && buf[1] === 0xFF)) {
+    text = new TextDecoder("utf-16").decode(buf);
+  } else {
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(buf); }
+    catch { text = new TextDecoder("windows-1252").decode(buf); }
+  }
+  const name = file.name.toLowerCase();
+  let cues, kind = "SRT";
+  if (/\.(ass|ssa)$/.test(name) || /^﻿?\s*\[Script Info\]/i.test(text)) { cues = assToCues(text); kind = "ASS"; }
+  else if (name.endsWith(".vtt") || /^﻿?WEBVTT/.test(text)) { cues = vttToCues(text); kind = "WebVTT"; }
+  else cues = parseSrt(text);
+  if (!cues.length) return sbStatus(`⚠️ No encontré subtítulos en ${file.name}.`, "warn");
   if (!$("show-name").value) {
     const guess = file.name
       .replace(/^\[[^\]]+\]\s*/, "").split(/\s+-\s+\d+/)[0]
       .replace(/\s*\([^)]+\)\s*/g, " ").replace(/\.[a-z0-9]{2,4}$/i, "").trim();
     if (guess) $("show-name").value = guess;
   }
-  sbStatus(`SRT cargado: ${srcCues.length} cues. Click "Traducir".`);
-  renderCueList();
+  setSourceCues(cues);
+  if (mkvTracks.length) {   // la pista del video ya no es la fuente activa
+    const select = $("mkv-track");
+    let ext = select.querySelector('option[value="ext"]');
+    if (!ext) { ext = document.createElement("option"); ext.value = "ext"; select.appendChild(ext); }
+    ext.textContent = `Archivo externo · ${file.name}`;
+    select.value = "ext";
+  }
+  sbStatus(`${kind} cargado: ${srcCues.length} líneas. Click "Traducir".`);
 }
 
+const SUB_FILE_RE = /\.(srt|ass|ssa|vtt|txt)$/i;
+const MKV_FILE_RE = /\.(mkv|mka|mks|webm)$/i;
 // ── Wiring file inputs (CHANGE event on inputs, NOT click on buttons) ──
 $("video-file").addEventListener("change", e => loadVideoFile(e.target.files?.[0]));
 $("srt-file").addEventListener("change", e => loadSrtFile(e.target.files?.[0]));
+$("mkv-track").addEventListener("change", e => {
+  if (e.target.value !== "ext") selectMkvTrack(parseInt(e.target.value, 10));
+});
 $("video-file-placeholder").addEventListener("change", async e => {
   for (const f of e.target.files || []) {
-    const name = f.name.toLowerCase();
-    if (name.endsWith(".srt") || name.endsWith(".txt")) await loadSrtFile(f);
+    if (SUB_FILE_RE.test(f.name)) await loadSrtFile(f);
     else loadVideoFile(f);
   }
 });
@@ -2546,12 +2661,15 @@ $("btn-sample").addEventListener("click", () => {
 $("btn-translate").addEventListener("click", translateNow);
 $("btn-download").addEventListener("click", () => {
   if (!tgtCues.length) return;
-  const blob = new Blob([dumpSrt(tgtCues)], { type: "text/srt;charset=utf-8" });
+  const fmt = $("dl-format").value;
+  const blob = fmt === "vtt"
+    ? new Blob([dumpVtt(tgtCues)], { type: "text/vtt;charset=utf-8" })
+    : new Blob([dumpSrt(tgtCues)], { type: "application/x-subrip;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   const lang = $("tgt-lang").value.split("-")[0];
   const show = ($("show-name").value.trim() || "substran").replace(/[<>:"/\\|?*]/g, "_");
-  a.href = url; a.download = `${show}.${lang}.srt`;
+  a.href = url; a.download = `${show}.${lang}.${fmt}`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 500);
 });
@@ -2683,7 +2801,7 @@ window.addEventListener("drop", async (e) => {
   pane.classList.remove("dragover");
   for (const f of Array.from(e.dataTransfer?.files || [])) {
     const name = f.name.toLowerCase();
-    if (name.endsWith(".srt") || name.endsWith(".txt")) await loadSrtFile(f);
+    if (SUB_FILE_RE.test(name)) await loadSrtFile(f);
     else if (f.type.startsWith("video/") || /\.(mkv|mp4|webm|m4v|avi|mov)$/i.test(name)) loadVideoFile(f);
   }
 });
