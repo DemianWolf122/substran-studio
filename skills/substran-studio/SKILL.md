@@ -33,7 +33,9 @@ you translate best from (usually English), not a "Signs & Songs" or forced track
 Tracks with `"text": false` are image subtitles (PGS, VobSub, DVB): they cannot be
 extracted as text. Say so plainly and ask for a text track or an external file.
 If there are no subtitle tracks at all, say so and offer the beta speech
-transcription described in "Videos without subtitles" below.
+transcription described in "Videos without subtitles" below. Subtitles that are
+burned into the picture ("hardsubs") are not a track: they cannot be extracted or
+removed, and a translated track would sit on top of them.
 
 ### 2. Extract
 
@@ -222,6 +224,16 @@ sound-alike words; with them, most are spelled correctly.
   line for the user as uncertain. Do not rewrite lines to make them sound
   better: you did not hear the audio.
 - Translate directly from the transcribed language. Do not go through English.
+- Put only distinctive names and invented terms in the glossary before
+  transcribing. A glossary term that sounds like an everyday word pulls the
+  everyday word towards it (a title such as 吸血姫 turned every 吸血鬼, "vampire",
+  into that title in testing). Add such terms after transcription instead.
+- What to expect on a real episode, from testing on a broadcast anime: calm
+  dialogue is transcribed almost entirely correctly; roughly one line in six is
+  missed, nearly all of them shouts, attack names and lines under loud music or
+  effects; homophones are common (同格 heard as another word with the same
+  sound), and spell and technique names are usually wrong unless they are in the
+  glossary. Tell the user that fight scenes will have gaps.
 - Expect mistakes in names, rare words, songs, overlapping speech and noisy
   audio. Short lines can be misheard into something plausible that you cannot
   detect from the text alone.
@@ -230,6 +242,11 @@ sound-alike words; with them, most are spelled correctly.
   it against the video.
 
 ## Other tasks
+
+- Subtitles over a streaming site, without a video file: this skill works on
+  files and cannot draw over a web player. Say so, and mention that a browser
+  extension is the right tool for translating a site's subtitles or audio as an
+  overlay while watching.
 
 - Format conversion or resync only: `substran convert in.ass out.srt --offset -500`.
 - Several episodes: run the workflow per episode, saving glossary terms after

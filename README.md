@@ -128,7 +128,14 @@ necesita que se sirva por `http://`: ejecutá `Substran-Studio-Server.bat` y us�
 
 - Los subtítulos de imagen (PGS, VobSub, DVB) necesitan OCR y no se convierten.
 - La transcripción de audio es beta y sólo está en la skill: se equivoca con
-  nombres, canciones, ruido y voces superpuestas, y no distingue hablantes.
+  nombres, canciones, ruido y voces superpuestas, y no distingue hablantes. En una
+  prueba con un episodio real de anime, el diálogo tranquilo salió casi todo bien
+  y se perdió cerca de una línea de cada seis, sobre todo gritos y nombres de
+  ataques en las peleas.
+- Los subtítulos pegados a la imagen ("hardsubs") no son una pista: no se pueden
+  extraer ni quitar.
+- No superpone subtítulos sobre un sitio de streaming. Para eso hace falta una
+  extensión de navegador, que es un proyecto aparte.
 - La app extrae de MKV y WebM. Para MP4 con subtítulos embebidos usá la skill con
   `ffmpeg`, o cargá el archivo de subtítulos aparte.
 - La reproducción depende de los códecs del navegador: H.264 + AAC funciona en
